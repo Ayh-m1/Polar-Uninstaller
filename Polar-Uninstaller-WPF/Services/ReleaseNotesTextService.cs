@@ -16,6 +16,23 @@ public static class ReleaseNotesTextService
     private static readonly Regex SectionHeading = new(@"^(#{1,6})[ \t]+(.+?)[ \t#]*$", RegexOptions.CultureInvariant);
     private static readonly string[] ArabicMarkers = ["العربية", "عربي", "Arabic"];
     private static readonly string[] EnglishMarkers = ["English", "الإنجليزية", "الانجليزية"];
+    private static readonly string[] UpdateArabicMarkers = [.. ArabicMarkers, "ما الجديد"];
+    private static readonly string[] UpdateEnglishMarkers = [.. EnglishMarkers, "what's new", "what is new", "whats new"];
+
+    public static string SelectForUpdate(string? body, bool arabic)
+    {
+        string normalized=(body??"").Replace("\r\n","\n").Replace('\r','\n').Trim();
+        if(normalized.Length==0)return "";
+        string[] lines=normalized.Split('\n');
+        var selected=FindSection(lines,arabic?UpdateArabicMarkers:UpdateEnglishMarkers);
+        var other=FindSection(lines,arabic?UpdateEnglishMarkers:UpdateArabicMarkers);
+        var relevant=selected is {} section?lines[section.Start..section.End]
+            :other is {} excluded?lines[..(excluded.Start-1)].Concat(lines[excluded.End..]):lines;
+        // Legacy notes can interleave the languages. Keep only prose matching
+        // the interface language when no clean section was available.
+        return StripDuplicateHeading(string.Join("\n",relevant
+            .Where(line=>string.IsNullOrWhiteSpace(line)||(ContainsArabic(line)==arabic&&line.Any(char.IsLetter)))).Trim(),arabic);
+    }
 
     public static LocalizedReleaseNotes Select(string? body, bool arabic)
     {

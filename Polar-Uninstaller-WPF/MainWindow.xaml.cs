@@ -96,7 +96,7 @@ public partial class MainWindow : Window
         backgroundLayer.Children.Add(backgroundBottomRight);
         WindowSurface.Children.Insert(0, backgroundLayer);
         Render();
-        ContentRendered += async (_, _) => await StartupUpdateCheckAsync();
+        ContentRendered += async (_, _) => await SafeTasks.Run(StartupUpdateCheckAsync,"Startup update notification");
         activity.Write("INFO", AppInfo.Name+" v"+AppInfo.Version+" started.");
         if (settingsService.LoadError is string loadError) activity.Write("WARNING", "Settings could not be loaded: " + loadError);
         Closing += SaveOnClose;
@@ -264,6 +264,10 @@ public partial class MainWindow : Window
             resources["LogoGlowOpacity"]=.20d;
         }
         CalmThemeBrushes.Apply(resources,palette);
+        resources["WindowThemeBase"]=backgroundBase.Fill;
+        resources["WindowThemeCenter"]=backgroundCenter.Fill;
+        resources["WindowThemeTop"]=backgroundTopLeft.Fill;
+        resources["WindowThemeBottom"]=backgroundBottomRight.Fill;
         Side.FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Side.BorderBrush = border; Brand.Foreground = text; PreviewLabel.Foreground = dim;
         Brand.Text = "Polar Uninstaller"; Brand.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
@@ -387,7 +391,10 @@ public partial class MainWindow : Window
             ShowUpdateWindow();
         }
     }
-    private async void OpenUpdateCenter(object sender, RoutedEventArgs e)
+    private async void OpenUpdateCenter(object sender, RoutedEventArgs e) =>
+        await SafeTasks.Run(OpenUpdateCenterAsync,"Open update center");
+
+    private async Task OpenUpdateCenterAsync()
     {
         if (updateResult.State == UpdateState.Checking) return;
         if (updateResult.State != UpdateState.Available)
@@ -400,10 +407,11 @@ public partial class MainWindow : Window
     private void ShowUpdateWindow()
     {
         if (updateWindow != null) { updateWindow.Activate(); return; }
-        updateWindow = new UpdateCenterWindow(arabic, updateResult) { Owner = this, Icon = Icon };
-        updateWindow.Closed += (_, _) => updateWindow = null;
-        updateWindow.Show();
-        updateWindow.Activate();
+        var window = new UpdateCenterWindow(arabic, updateResult) { Owner=this,Icon=Icon };
+        window.Closed += (_, _) => updateWindow=null;
+        window.Show();
+        updateWindow=window;
+        window.Activate();
     }
     private UIElement BuildPageSafely()
     {

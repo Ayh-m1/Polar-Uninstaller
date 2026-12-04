@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
@@ -51,6 +52,44 @@ public sealed class BrowserOperationsService
         string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
         return path.Length > prefix.Length &&
                path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly Lazy<string[]> ProfileDataRoots = new(() =>
+    {
+        string profile=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var roots=new List<string>
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+        };
+        if(Path.IsPathFullyQualified(profile))
+            foreach(var name in new[]{"AppData","Application Data","Local Settings"})
+                roots.Add(Path.Combine(profile,name));
+        return roots.Where(Path.IsPathFullyQualified).Select(path=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    });
+
+    public static bool IsProfileDataPath(string path) => MatchesProfileData(path, includeAncestors:false);
+
+    internal static ProcessStartInfo ExplorerStart(string path, bool directory)
+    {
+        var start = new ProcessStartInfo("explorer.exe") { UseShellExecute=true };
+        if(directory)
+        {
+            if((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                path=FileBrowserService.ResolveLocalDirectoryLinkTarget(path) ?? path;
+            start.ArgumentList.Add(path);
+        }
+        else start.Arguments=$"/select,\"{path}\"";
+        return start;
+    }
+
+    private static bool MatchesProfileData(string path,bool includeAncestors)
+    {
+        if(!Path.IsPathFullyQualified(path))return false;
+        path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return ProfileDataRoots.Value.Any(root=>path.Equals(root,StringComparison.OrdinalIgnoreCase)||
+            IsDescendantOf(path,root)||(includeAncestors&&IsDescendantOf(root,path)));
     }
 
     private static readonly HashSet<string> ProtectedVolumeEntries = new(StringComparer.OrdinalIgnoreCase)
@@ -146,10 +185,12 @@ public sealed class BrowserOperationsService
     }
 
     public static void ValidateDeletion(string path) => _ = DeletionAttributes(path);
+    internal static void ValidateEmptyUninstallFolder(string path) => _ = DeletionAttributes(path,protectProfileData:false);
 
-    internal static FileAttributes DeletionAttributes(string path)
+    internal static FileAttributes DeletionAttributes(string path,bool protectProfileData=true)
     {
         path = NormalizeDeletionPath(path);
+        if(protectProfileData)ValidateProfileDataDeletion(path);
         ValidateProtectedLocation(path);
         ValidateRegisteredInstall(path);
         // Check from the volume downward so an ancestor link is discovered
@@ -165,6 +206,7 @@ public sealed class BrowserOperationsService
         string longPath = ExpandDeletionPath(path);
         if (!StringComparer.OrdinalIgnoreCase.Equals(path, longPath))
         {
+            if(protectProfileData)ValidateProfileDataDeletion(longPath);
             ValidateProtectedLocation(longPath);
             ValidateRegisteredInstall(longPath);
         }
@@ -176,6 +218,12 @@ public sealed class BrowserOperationsService
         }
 
         return attributes;
+    }
+
+    private static void ValidateProfileDataDeletion(string path)
+    {
+        if(MatchesProfileData(path,includeAncestors:true))
+            throw new DeletionProtectionException("User application data is read-only in File Browser.");
     }
 
     internal static string ExpandDeletionPath(string path)
@@ -223,6 +271,7 @@ public sealed class BrowserOperationsService
                         token.ThrowIfCancellationRequested();
                         foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
                         {
+                            ValidateProfileDataDeletion(entry.FullName);
                             ValidateProtectedLocation(entry.FullName);
                             if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new DeletionProtectionException("A selected folder contains a link; deletion was refused.");
                             captured.Add(new(entry.FullName,true,entry is FileInfo info?info.Length:null,entry is DirectoryInfo));

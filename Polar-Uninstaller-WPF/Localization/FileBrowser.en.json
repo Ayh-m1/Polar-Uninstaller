@@ -1,4 +1,8 @@
 {
+    "OpenInExplorer": "Open in Windows File Explorer",
+    "OpenSelectedFolder": "Open Folder",
+    "OpenSelectedFile": "Open File",
+    "ProfileDataReadOnly": "User application data is read-only in Polar.",
     "DeepSelectionTip": "Tip: you can select more than one program. Hold Ctrl to select several, or Shift to select a range. They are removed one after another.",
     "DeepSelectionBatch": "Selected: {0}. Programs are removed one at a time, and each removal is verified before the next one starts.",
     "DeepSharedWarning": "Other programs may depend on shared components in this selection.",

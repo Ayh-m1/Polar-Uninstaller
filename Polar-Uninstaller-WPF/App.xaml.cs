@@ -63,3 +63,4 @@ public partial class App : Application
         _=SafeTasks.Run(()=>Task.Run(WindowsShellIconService.RefreshInstalledIcons),"Refresh Windows icons");
     }
 }
+

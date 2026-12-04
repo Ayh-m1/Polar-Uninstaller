@@ -23,7 +23,7 @@ public partial class FileBrowserView : UserControl
     private readonly FileBrowserService browser = new();
     private readonly BrowserOperationsService operations = new();
     private bool deleting;
-    private Button? openAction, recycleAction, permanentAction, sizeAction;
+    private Button? openAction, openInExplorerAction, recycleAction, permanentAction, sizeAction;
     private readonly List<Button> selectionActions = new();
     private readonly ContextMenu more = new();
     private readonly ContextMenu quickAccess = new();
@@ -167,6 +167,14 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         AddSortControl();
         AddShortcutHelpButton();
         ConfigureMenu(itemMenu); Files.ContextMenu=itemMenu;
+        openInExplorerAction=new Button
+        {
+            Style=(Style)Resources["ExplorerActionButton"], Margin=new Thickness(0,0,6,6),
+            Visibility=Visibility.Collapsed
+        };
+        DecorateButton(openInExplorerAction,T("OpenInExplorer"));
+        openInExplorerAction.Click+=async (_,_)=>await RunBrowserAction(OpenSingleSelectionInExplorer);
+        Actions.Children.Insert(0,openInExplorerAction);
         more.Items.Add(new Separator());
         var duplicateIcon=new System.Windows.Shapes.Path{Data=System.Windows.Media.Geometry.Parse("M 6,2 L 16,2 L 16,14 M 2,6 L 12,6 L 12,18 L 2,18 Z"),Width=18,Height=18,StrokeThickness=1.5,Stretch=System.Windows.Media.Stretch.Uniform};
         duplicateIcon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"ChromeAccent");
@@ -277,7 +285,7 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         var button = new Button { Content=label, Style=(Style)Resources["ExplorerActionButton"], Margin=new Thickness(0,0,6,6) };
         DecorateButton(button,label);
         button.Click += async (_,_) => await RunBrowserAction(action);
-        bool bottom = new[] { L("Open", "فتح"), L("Move to Recycle Bin", "نقل إلى سلة المحذوفات"), L("Delete permanently", "حذف نهائي") }.Contains(label);
+        bool bottom = new[] { L("Move to Recycle Bin", "نقل إلى سلة المحذوفات"), L("Delete permanently", "حذف نهائي") }.Contains(label);
         bool primary = new[] { L("Back", "رجوع"),L("Forward", "التالي"), L("Up", "للأعلى"), L("Refresh", "تحديث"),T("Home") }.Contains(label);
         if(primary)
         {
@@ -288,10 +296,10 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         }
         // Commands that only make sense for the selected item live in the
         // right-click menu; global navigation commands live in More.
-        bool contextOnly = new[] { L("Open location","فتح الموقع"), L("Copy path","نسخ المسار"), L("Folder size","حجم المجلد") }.Contains(label);
+        bool contextOnly = new[] { L("Open","فتح"), L("Open location","فتح الموقع"), L("Copy path","نسخ المسار"), L("Folder size","حجم المجلد") }.Contains(label);
         if(bottom)
         {
-            Grid.SetColumn(button,label==L("Open","فتح")?0:label==L("Move to Recycle Bin","نقل إلى سلة المحذوفات")?1:3);
+            Grid.SetColumn(button,label==L("Move to Recycle Bin","نقل إلى سلة المحذوفات")?1:3);
             if(label==L("Move to Recycle Bin","نقل إلى سلة المحذوفات"))button.Style=(Style)Resources["ExplorerPrimaryButton"];
             if(label==L("Delete permanently","حذف نهائي")){button.Style=(Style)Resources["ExplorerDangerButton"];button.Margin=new Thickness(20,0,0,6);}
             Actions.Children.Add(button);
@@ -323,7 +331,7 @@ SearchPlaceholder.Visibility = Visibility.Visible;
             if(contextOnly&&!selectionActions.Contains(button)){selectionActions.Add(button);button.IsEnabled=false;}
             if(label==L("Delete permanently","حذف نهائي"))itemMenu.Items.Add(new Separator());
             var item=new MenuItem{Header=label,Style=(Style)Resources["ExplorerMenuItem"]};
-            if(bottom)item.SetBinding(HeaderedItemsControl.HeaderProperty,new Binding(nameof(Button.Content)){Source=button});
+            if(bottom||label==L("Open","فتح"))item.SetBinding(HeaderedItemsControl.HeaderProperty,new Binding(nameof(Button.Content)){Source=button});
             if(label==L("Delete permanently","حذف نهائي"))item.SetResourceReference(Control.ForegroundProperty,"LogError");
             item.SetBinding(IsEnabledProperty,new Binding(nameof(Button.IsEnabled)){Source=button});
             item.Click+=(_,_)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));itemMenu.Items.Add(item);
@@ -354,6 +362,11 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         var selectedRows=Files.SelectedItems.Cast<BrowserEntry>().ToArray();
         var selected=selectedRows.Select(e=>e.FullPath).ToArray();
         if(selected.Length==0) return;
+        if(selected.Any(BrowserOperationsService.IsProfileDataPath))
+        {
+            Status.Text=T("ProfileDataReadOnly");
+            return;
+        }
 
         IReadOnlyList<string> paths;
         try { paths=BrowserOperationsService.CollapseNestedPaths(selected); }
@@ -536,16 +549,33 @@ SearchPlaceholder.Visibility = Visibility.Visible;
     private void AddressBlur(object sender,KeyboardFocusChangedEventArgs e)=>Address.Visibility=Visibility.Collapsed;
     private async void OpenSelected(object sender, MouseButtonEventArgs e)
     {
-        if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(Files,source) is ListViewItem row)
-        {row.Focus();await RunBrowserAction(OpenCurrent);}
+        if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(Files,source) is ListViewItem { Content:BrowserEntry entry } row)
+        {
+            row.Focus();
+            e.Handled=true;
+            await RunBrowserAction(()=>OpenEntryAsync(entry));
+        }
     }
     private async Task OpenCurrent()
     {
         var focused=Keyboard.FocusedElement as DependencyObject;
         var entry=(focused==null?null:(ItemsControl.ContainerFromElement(Files,focused) as ListViewItem)?.Content as BrowserEntry)??Files.SelectedItem as BrowserEntry;
-        if(entry==null)return;
-        if(entry.IsDirectory) await Navigate(entry.FullPath);
-        else { try { Process.Start(new ProcessStartInfo(entry.FullPath) { UseShellExecute=true }); } catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException) { Status.Text=ex.Message; } }
+        if(entry!=null)await OpenEntryAsync(entry);
+    }
+    private Task OpenEntryAsync(BrowserEntry entry)
+    {
+        if(entry.IsDirectory)return Navigate(entry.FullPath);
+        if(BrowserOperationsService.IsProfileDataPath(entry.FullPath))
+            Process.Start(BrowserOperationsService.ExplorerStart(entry.FullPath,false))?.Dispose();
+        else Process.Start(new ProcessStartInfo(entry.FullPath) { UseShellExecute=true })?.Dispose();
+        return Task.CompletedTask;
+    }
+
+    private Task OpenSingleSelectionInExplorer()
+    {
+        if(Files.SelectedItems.Count==1&&Files.SelectedItem is BrowserEntry entry)
+            Process.Start(BrowserOperationsService.ExplorerStart(entry.FullPath,entry.IsDirectory))?.Dispose();
+        return Task.CompletedTask;
     }
     private async void SortClick(object sender, RoutedEventArgs e)
     {
@@ -615,7 +645,7 @@ SearchPlaceholder.Visibility = Visibility.Visible;
             }
 
             autoSizeRequest?.Cancel();
-            var request=autoSizeRequest=new CancellationTokenSource();
+            using var request=autoSizeRequest=new CancellationTokenSource();
             int completed=0;
             Status.Text=L($"Calculating folder sizes… 0 of {pending.Count:N0}",$"جارٍ حساب أحجام المجلدات… 0 من {pending.Count:N0}");
 
@@ -627,35 +657,28 @@ SearchPlaceholder.Visibility = Visibility.Visible;
                 .ThenBy(entry=>entry.Name,StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
 
-            var tasks=prioritized.Select(async entry=>
+            try
             {
-                try
-                {
-                    var result=await MeasureBrowserFolderAsync(entry,false,request.Token);
-                    if(request.IsCancellationRequested||generation!=navigationGeneration)return;
-                    if(!snapshot.Contains(entry))return;
-                    ApplyFolderSize(entry,result);
-                    ScheduleSortRefresh();
-                    int done=Interlocked.Increment(ref completed);
-                    if(done==prioritized.Length||done%5==0)
-                        _=Dispatcher.BeginInvoke(new Action(()=>
-                        {
-                            if(generation==navigationGeneration&&!request.IsCancellationRequested)
-                                Status.Text=L($"Calculating folder sizes… {done:N0} of {prioritized.Length:N0}",$"جارٍ حساب أحجام المجلدات… {done:N0} من {prioritized.Length:N0}");
-                        }));
-                }
-                catch(OperationCanceledException) { }
-                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
-                {
-                    if(!request.IsCancellationRequested&&generation==navigationGeneration&&snapshot.Contains(entry))
+                await Parallel.ForEachAsync(prioritized,new ParallelOptions { MaxDegreeOfParallelism=4,CancellationToken=request.Token },
+                    async (entry,token) =>
                     {
-                        ApplyFolderSize(entry,new FolderSizeResult(null,false,true));
-                        ScheduleSortRefresh();
-                    }
-                }
-            }).ToArray();
-            try { await Task.WhenAll(tasks); }
+                        FolderSizeResult result;
+                        try { result=await MeasureBrowserFolderAsync(entry,false,token).ConfigureAwait(false); }
+                        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+                        { result=new FolderSizeResult(null,false,true); }
+                        await Dispatcher.InvokeAsync(()=>
+                        {
+                            if(token.IsCancellationRequested||generation!=navigationGeneration)return;
+                            ApplyFolderSize(entry,result);
+                            ScheduleSortRefresh();
+                            int done=++completed;
+                            if(done==prioritized.Length||done%5==0)
+                                Status.Text=L($"Calculating folder sizes… {done:N0} of {prioritized.Length:N0}",$"جارٍ حساب أحجام المجلدات… {done:N0} من {prioritized.Length:N0}");
+                        },DispatcherPriority.Background,token).Task.ConfigureAwait(false);
+                    });
+            }
             catch(OperationCanceledException) { }
+            finally { if(ReferenceEquals(autoSizeRequest,request))autoSizeRequest=null; }
             if(request.IsCancellationRequested||generation!=navigationGeneration)return;
             if(sort==nameof(BrowserEntry.Size))RefreshSortPreservingSelection();
             UpdateSelectionState(false);
@@ -745,8 +768,20 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         bool hasSelection=selected.Length>0&&!deleting;
         foreach(var action in selectionActions)action.IsEnabled=hasSelection;
         if(openAction!=null) openAction.IsEnabled=hasSelection;
-        if(recycleAction!=null) recycleAction.IsEnabled=hasSelection;
-        if(permanentAction!=null) permanentAction.IsEnabled=hasSelection;
+        bool readOnly=selected.Any(entry=>BrowserOperationsService.IsProfileDataPath(entry.FullPath));
+        if(recycleAction!=null) recycleAction.IsEnabled=hasSelection&&!readOnly;
+        if(permanentAction!=null) permanentAction.IsEnabled=hasSelection&&!readOnly;
+        if(openInExplorerAction!=null)
+        {
+            bool show=hasSelection&&selected.Length==1&&!duplicatesActive;
+            openInExplorerAction.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+            if(show)
+            {
+                string label=T(selected[0].IsDirectory?"OpenSelectedFolder":"OpenSelectedFile");
+                openInExplorerAction.Content=label;
+                System.Windows.Automation.AutomationProperties.SetName(openInExplorerAction,label);
+            }
+        }
         if(sizeAction!=null) sizeAction.IsEnabled=hasSelection&&selected.Any(x=>x.IsDirectory);
         foreach(var pair in new[]{(openAction,"Open"),(recycleAction,"Recycle"),(permanentAction,"Permanent")})
             if(pair.Item1 is {} button){button.Content=BrowserText.ActionLabel(pair.Item2,selected.Length,arabic);System.Windows.Automation.AutomationProperties.SetName(button,button.Content.ToString());}
@@ -760,6 +795,7 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         if(selected.Length==1)
         {
             DetailsText.Text=selected[0].Name+"\n";
+            if(readOnly)DetailsText.Inlines.Add(new System.Windows.Documents.Run("\n"+T("ProfileDataReadOnly")));
             AddDetailField(T(selected[0].IsDirectoryLink?"LinkTargetSize":"Size"),selected[0].DisplaySize,true);
             if(selected[0].IsDirectoryLink && selected[0].SizeState==BrowserSizeState.Unavailable)
                 DetailsText.Inlines.Add(new System.Windows.Documents.Run("\n"+T("LinkTargetSizeUnavailable")));
@@ -788,7 +824,11 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         int index=Files.ItemContainerGenerator.IndexFromContainer(container);
         if(index<0)return;
         if(e.ClickCount==2)
-        {Files.UnselectAll();container.IsSelected=true;container.Focus();e.Handled=true;_=RunBrowserAction(OpenCurrent);return;}
+        {
+            Files.UnselectAll();container.IsSelected=true;container.Focus();e.Handled=true;
+            if(container.Content is BrowserEntry entry)_=RunBrowserAction(()=>OpenEntryAsync(entry));
+            return;
+        }
         ApplyFileSelection(container,index,Keyboard.Modifiers,e.ClickCount);e.Handled=true;
     }
     private void ApplyFileSelection(ListViewItem container,int index,ModifierKeys modifiers,int clickCount)
@@ -951,3 +991,4 @@ SearchPlaceholder.Visibility = Visibility.Visible;
         NameColumn.Width=Math.Max(100,width-SizeColumn.Width-TypeColumn.Width-DateColumn.Width);
     }
 }
+

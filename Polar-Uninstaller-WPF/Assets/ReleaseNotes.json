@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.0.154",
+    "en": [
+      "Fixes: Dashboard restores the last completed scan, including its folder, results, totals, and time, even after restarting. An interrupted scan leaves the previous completed result available.",
+      "New Features: Double-click folders, including AppData, Local, LocalLow, and Roaming, to browse and measure them in Polar. Protected items cannot be deleted or recycled in the File Browser. For one selected item, Open Folder opens it in Windows File Explorer and Open File selects the file there.",
+      "Improvements: The update alert matches the active theme's background and gradients and shows release notes only in the selected language.",
+      "Improvements: Folder size calculations use a bounded background queue, and large Dashboard scans are read and saved without building an extra copy of the entire cache in memory."
+    ],
+    "ar": [
+      "إصلاحات: تستعيد لوحة المعلومات آخر فحص مكتمل بمساره ونتائجه وإجمالياته ووقته حتى بعد إعادة التشغيل. وتبقى النتيجة السابقة متاحة عند انقطاع الفحص التالي.",
+      "إضافات جديدة: انقر مرتين لتصفّح المجلدات وحساب أحجامها داخل Polar، بما فيها AppData وLocal وLocalLow وRoaming. يمنع متصفح الملفات حذف العناصر المحمية أو نقلها إلى السلة. عند تحديد عنصر واحد، يفتح زر «افتح المجلد» المجلد في مستكشف Windows، ويعرض زر «افتح الملف» الملف محددًا هناك.",
+      "تحسينات: يطابق تنبيه التحديث لون خلفية المظهر المستخدم وتدرّجه، ويعرض ملاحظات الإصدار بلغة التطبيق فقط.",
+      "تحسينات: تُحسب أحجام المجلدات بعدد محدود من المهام في الخلفية، وتُقرأ نتائج الفحوص الكبيرة وتُحفظ دون إنشاء نسخة إضافية من ذاكرة التخزين المؤقت كاملةً."
+    ]
+  },
+  {
     "version": "1.0.153",
     "en": [
       "Fixes: Deep Uninstaller finishes Steam removal when the installation record and game payload are gone and only recognized auxiliary files remain. Those files are preserved and the stale game entry is removed.",

@@ -166,7 +166,9 @@ public partial class FileBrowserView
         if(selected.Length<=1){await OpenCurrent();return;}
         foreach(var entry in selected)
         {
-            if(entry.IsDirectory){var start=new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true};start.ArgumentList.Add(entry.FullPath);System.Diagnostics.Process.Start(start);}
+            if(BrowserOperationsService.IsProfileDataPath(entry.FullPath))
+                System.Diagnostics.Process.Start(BrowserOperationsService.ExplorerStart(entry.FullPath,entry.IsDirectory))?.Dispose();
+            else if(entry.IsDirectory){var start=new System.Diagnostics.ProcessStartInfo("explorer.exe"){UseShellExecute=true};start.ArgumentList.Add(entry.FullPath);System.Diagnostics.Process.Start(start)?.Dispose();}
             else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(entry.FullPath){UseShellExecute=true});
             await Task.Yield();
         }

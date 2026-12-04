@@ -35,14 +35,7 @@ public partial class UpdateCenterWindow : Window
     {
         this.arabic = arabic;
         InitializeComponent();
-        FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        Title = L("Polar Uninstaller Update", "تحديث Polar Uninstaller");
-        BrandText.Text = "POLAR UNINSTALLER";
-        CurrentLabel.Text = L("Installed version", "الإصدار المثبت");
-        LatestLabel.Text = L("Available version", "الإصدار المتاح");
-        WhatsNewHeading.Text = L("What's New", "ما الجديد");
-        UpdateNowButton.Content = L("Update Now", "تحديث الآن");
-        UpdateLaterButton.Content = L("Update Later", "تحديث لاحقًا");
+        ApplyStaticLanguage();
 
         SourceInitialized += (_, _) =>
         {
@@ -59,11 +52,11 @@ public partial class UpdateCenterWindow : Window
     private void ApplyStaticLanguage()
     {
         FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        Title = L("Polar Uninstaller Update", "تحديث Polar Uninstaller");
-        BrandText.Text = "POLAR UNINSTALLER";
+        Title = L("Polar Uninstaller Update", "تحديث بولار");
+        BrandText.Text = L("POLAR UNINSTALLER", "بولار لإزالة البرامج");
         CurrentLabel.Text = L("Installed version", "الإصدار المثبت");
         LatestLabel.Text = L("Available version", "الإصدار المتاح");
-        WhatsNewHeading.Text = L("What's New", "ما Nuevo");
+        WhatsNewHeading.Text = L("What's New", "ما الجديد");
         UpdateNowButton.Content = L("Update Now", "تحديث الآن");
         UpdateLaterButton.Content = L("Update Later", "تحديث لاحقًا");
     }
@@ -152,31 +145,20 @@ public partial class UpdateCenterWindow : Window
         };
         StatusPillText.Text = statusPillProvider();
 
-        string title = release == null ? "" : string.IsNullOrWhiteSpace(release.Title) ? "v" + release.Version : release.Title.Trim();
-        bool titleUsable = !string.IsNullOrWhiteSpace(title) && (arabic
-            ? title.Any(c => c >= '\u0600' && c <= '\u06FF')
-            : title.Any(char.IsAsciiLetter));
-        if (!titleUsable) title = "";
-        string date = release?.Published is { } published ? " · " + published.ToLocalTime().ToString("d") : "";
-        string size = asset is { Size: > 0 } ? " · " + (asset.Size / 1048576.0).ToString("N1") + " MB" : "";
-        ReleaseMeta.Text = (title + date + size).Trim(' ', '·');
+        string date = release?.Published is { } published ? DisplayFormat.Directional(published.ToLocalTime().ToString("d"),arabic) : "";
+        string size = asset is { Size: > 0 } ? DisplayFormat.Directional((asset.Size/1048576.0).ToString("N1")+L(" MB"," م.ب"),arabic) : "";
+        LocalizedPresentation.SetRuns(ReleaseMeta,string.Join(" · ",new[]{date,size}.Where(value=>value.Length>0)));
 
-        if (release == null || string.IsNullOrWhiteSpace(release.Notes))
+        var noteText=ReleaseNotesTextService.SelectForUpdate(release?.Notes,arabic);
+        if (string.IsNullOrWhiteSpace(noteText))
         {
             NotesViewer.Document = MarkdownRenderer.BuildMessageDocument(
-                L("Release notes are not available for this version. You can still install the verified update.",
-                  "ملاحظات الإصدار غير متاحة لهذا الإصدار. لا يزال بإمكانك تثبيت التحديث المُتحقق منه."), arabic);
-            NotesLanguageHint.Visibility = Visibility.Collapsed;
+                L("Release notes are unavailable in English. You can still install the verified update.",
+                  "ملاحظات هذا الإصدار غير متاحة بالعربية. يظل تثبيت التحديث المُتحقق منه متاحًا."), arabic);
         }
         else
         {
-            var localized = ReleaseNotesTextService.Select(release.Notes, arabic);
-            var noteText = ReleaseNotesTextService.StripDuplicateHeading(localized.Text, arabic);
             NotesViewer.Document = MarkdownRenderer.BuildDocument(noteText, arabic);
-            NotesLanguageHint.Text = arabic
-                ? "ملاحظات الإصدار منشورة بالإنجليزية."
-                : "These release notes are published in Arabic.";
-            NotesLanguageHint.Visibility = localized.LanguageFallback ? Visibility.Visible : Visibility.Collapsed;
         }
 
         UpdateNowButton.Visibility = Visibility.Visible;

@@ -18,13 +18,39 @@ public sealed partial class DashboardStorageService
         await DiskGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if(loaded)return;
-            var snapshots=await Task.Run(()=>Directory.Exists(cacheDirectory)?Directory.EnumerateFiles(cacheDirectory,"*.json").Take(8).Select(file=>
-            {try{if(new FileInfo(file).Length>64L*1024*1024)return null;return JsonSerializer.Deserialize<StorageSnapshot>(File.ReadAllText(file));}catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){return null;}}).Where(s=>s!=null&&s.Root!=null&&Path.IsPathFullyQualified(s.Root)&&s.Largest!=null&&s.LargestFolders!=null&&s.FileIndex!=null&&s.FolderIndex!=null&&s.HiddenPaths!=null&&s.AppliedChanges!=null&&s.RemovedPaths!=null).Cast<StorageSnapshot>().ToArray():[]).ConfigureAwait(false);
-            lock(CacheGate){foreach(var snapshot in snapshots.OrderByDescending(s=>s.CompletedAt).Take(4).Reverse())Cache[snapshot.Root]=snapshot;LastSnapshot=Cache.Values.OrderByDescending(s=>s.CompletedAt).FirstOrDefault();loaded=true;}
+            string directory;
+            long epoch;
+            lock(CacheGate)
+            {
+                if(loaded)return;
+                directory=cacheDirectory;
+                epoch=cacheEpoch;
+            }
+            var snapshots=await Task.Run(()=>Directory.Exists(directory)
+                ?Directory.EnumerateFiles(directory,"*.json").Select(ReadSnapshot).OfType<StorageSnapshot>().ToArray()
+                :[]).ConfigureAwait(false);
+            lock(CacheGate)
+            {
+                if(epoch!=cacheEpoch)return;
+                foreach(var snapshot in snapshots.OrderByDescending(s=>s.CompletedAt).Take(4).Reverse())Cache[snapshot.Root]=snapshot;
+                LastSnapshot=Cache.Values.OrderByDescending(s=>s.CompletedAt).FirstOrDefault();
+                loaded=true;
+            }
         }
         catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.Security.SecurityException){CachePersistenceError=e.Message;}
         finally{DiskGate.Release();}
+    }
+    private static StorageSnapshot? ReadSnapshot(string file)
+    {
+        try
+        {
+            using var stream=File.OpenRead(file);
+            var snapshot=JsonSerializer.Deserialize<StorageSnapshot>(stream);
+            return snapshot is { Root:not null, Largest:not null, LargestFolders:not null, FileIndex:not null,
+                FolderIndex:not null, HiddenPaths:not null, AppliedChanges:not null, RemovedPaths:not null } &&
+                Path.IsPathFullyQualified(snapshot.Root)?snapshot:null;
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException){return null;}
     }
     private static Task SaveCacheAsync()=>Task.Run(async()=>
     {
@@ -37,7 +63,12 @@ public sealed partial class DashboardStorageService
             {
                 string file=Path.Combine(cacheDirectory,Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(snapshot.Root.ToUpperInvariant())))+".json");retained.Add(file);
                 string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
-                try{await File.WriteAllTextAsync(temp,JsonSerializer.Serialize(snapshot)).ConfigureAwait(false);File.Move(temp,file,true);}
+                try
+                {
+                    await using(var stream=File.Create(temp))
+                        await JsonSerializer.SerializeAsync(stream,snapshot).ConfigureAwait(false);
+                    File.Move(temp,file,true);
+                }
                 finally{if(File.Exists(temp))File.Delete(temp);}
             }
             // This directory contains only our generated cache records.

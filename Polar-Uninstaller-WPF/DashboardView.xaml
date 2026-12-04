@@ -14,7 +14,7 @@
    <Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-
+   
   <Setter Property="fx:CalmHover.Radius" Value="9"/></Style>
   <Style x:Key="DashboardIconButton" TargetType="Button" BasedOn="{StaticResource DashboardButton}">
    <Setter Property="Padding" Value="0"/><Setter Property="MinWidth" Value="30"/><Setter Property="MinHeight" Value="30"/>
@@ -151,7 +151,7 @@
       </StackPanel>
       <ComboBox x:Name="FileSizeFilter" DockPanel.Dock="Right" Width="160" VerticalAlignment="Center" Style="{StaticResource ThemeCombo}" SelectionChanged="FileSizeFilterChanged" Visibility="Collapsed"/>
      </DockPanel>
-     <ListBox x:Name="Largest" Grid.Row="2" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource LogEntryContainer}" ItemTemplate="{StaticResource LargeEntry}" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" MouseLeftButtonUp="LargestClick"/>
+     <ListBox x:Name="Largest" Grid.Row="2" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource LogEntryContainer}" ItemTemplate="{StaticResource LargeEntry}" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" MouseLeftButtonUp="LargestClick" MouseDoubleClick="LargestProtectedDoubleClick"/>
      <StackPanel Grid.Row="3">
       <Button x:Name="ShowMoreButton" Click="ShowMoreClick" Style="{StaticResource DashboardButton}" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="Collapsed"/>
       <local:SelectableText x:Name="ScanStatus" Foreground="{DynamicResource HomeDimBrush}" FontSize="12" Margin="0,8,0,0"/>

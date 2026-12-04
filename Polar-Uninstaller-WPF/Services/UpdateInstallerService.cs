@@ -596,3 +596,4 @@ public static class UpdateInstallerService
         public string Backup { get; set; } = "";
     }
 }
+

@@ -2,7 +2,7 @@
  <UserControl.Resources>
   <Style x:Key="HomeCard" TargetType="Button" BasedOn="{StaticResource ChromeButton}" xmlns:fx="clr-namespace:PolarUninstallerWpf">
    <Setter Property="Background" Value="{DynamicResource HomeCardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource HomeBorderBrush}"/><Setter Property="Foreground" Value="{DynamicResource HomeTextBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Margin" Value="6"/><Setter Property="Padding" Value="18"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/>
-
+   
   <Setter Property="fx:CalmHover.Radius" Value="16"/></Style>
   <Style x:Key="CardTitle" TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="Foreground" Value="{DynamicResource HomeTextBrush}"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,12,0,0"/></Style>
   <Style x:Key="CardDescription" TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="Foreground" Value="{DynamicResource HomeDimBrush}"/><Setter Property="FontSize" Value="11"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,12,0,0"/></Style>

@@ -121,7 +121,7 @@ public sealed class LeftoverService
         // unshared install directories are eligible for automatic leftover removal.
         if (Directory.Exists(program.Location) && !others.Any(p => EqualPath(p.Location, program.Location)))
         {
-            try { BrowserOperationsService.ValidateDeletion(program.Location); if (!Directory.EnumerateFileSystemEntries(program.Location).Any()) folders.Add(program.Location); }
+            try { BrowserOperationsService.ValidateEmptyUninstallFolder(program.Location); if (!Directory.EnumerateFileSystemEntries(program.Location).Any()) folders.Add(program.Location); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         var remaining = new List<RegistryLeftover>();
@@ -134,7 +134,7 @@ public sealed class LeftoverService
         var results = new List<string>();
         foreach (var folder in report.Folders)
         {
-            try { BrowserOperationsService.ValidateDeletion(folder); Directory.Delete(folder, false); results.Add("Removed empty folder: " + folder); }
+            try { BrowserOperationsService.ValidateEmptyUninstallFolder(folder); Directory.Delete(folder, false); results.Add("Removed empty folder: " + folder); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { results.Add("Skipped folder: " + folder); }
         }
         foreach (var record in report.Registry)

@@ -133,7 +133,7 @@ public partial class DashboardView : UserControl
         await DashboardStorageService.LoadCacheAsync();
         await RefreshDrives();
         if(!IsLoaded||revision!=lifetime)return;
-        if(scanSession.Phase==DashboardScanPhase.None && !refreshing) RestoreCachedScan(DriveSelector.SelectedItem as DriveSummary);
+        if(scanSession.Phase==DashboardScanPhase.None && !refreshing && displayedSnapshot is null) RestoreLastScan();
         await RefreshHistoryAsync();
         var saved=await manualService.LoadAsync();
         if(!IsLoaded||revision!=lifetime)return;
@@ -282,10 +282,12 @@ public partial class DashboardView : UserControl
             try
             {
                 string? previous=selected;DriveSelector.ItemsSource=drives;
+                string? scanDrive=DashboardStorageService.LastSnapshot is {} last?Path.GetPathRoot(last.Root):null;
                 var drive=drives.FirstOrDefault(d=>string.Equals(d.Name,previous,StringComparison.OrdinalIgnoreCase))
+                    ??drives.FirstOrDefault(d=>string.Equals(d.Name,scanDrive,StringComparison.OrdinalIgnoreCase))
                     ??drives.FirstOrDefault(d=>string.Equals(d.Name,Path.GetPathRoot(Environment.SystemDirectory),StringComparison.OrdinalIgnoreCase))
                     ??drives.FirstOrDefault();
-                DriveSelector.SelectedItem=drive;ShowDrive(drive);RestoreCachedScan(drive);
+                DriveSelector.SelectedItem=drive;ShowDrive(drive);
             }
             finally { updatingDrives=false; }
         }
@@ -367,6 +369,9 @@ public partial class DashboardView : UserControl
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
             await manualService.ClearAsync();
             manual.Clear();
+            displayedSnapshot=null;
+            renderedScanSnapshot=null;
+            hiddenDashboardPaths=[];
             automaticFolders=[];automaticFiles=[];visibleLimit=DefaultVisible;
             scanRoot="";scanIsDriveRoot=false;scanIncomplete=false;
             await ActivityMetricsService.Instance.ResetAsync();
@@ -437,11 +442,10 @@ public partial class DashboardView : UserControl
                 ApplySnapshot(snapshot,false);
                 break;
             case DashboardScanPhase.Cancelled:
-                scanIncomplete=true;
-                language.Text(ScanStatus,"Scan cancelled; partial results are shown.","أُلغي الفحص؛ تُعرض النتائج الجزئية.");
+                RestoreAfterInterruptedScan(cancelled:true);
                 break;
             case DashboardScanPhase.Failed:
-                language.Text(ScanStatus,"Unable to scan this location.","تعذر فحص هذا الموقع.");
+                RestoreAfterInterruptedScan(cancelled:false);
                 break;
         }
     }
@@ -452,12 +456,26 @@ public partial class DashboardView : UserControl
         return scanIsDriveRoot?L($"entire drive {scanRoot}",$"القرص بأكمله {DisplayFormat.Isolate(scanRoot)}"):L($"folder {scanRoot}",$"المجلد {DisplayFormat.Isolate(scanRoot)}");
     }
 
-    private void RestoreCachedScan(DriveSummary? drive)
+    private void RestoreLastScan()
     {
-        if(automaticFolders.Length>0||automaticFiles.Length>0)return;
-        var cached=(drive is null?null:DashboardStorageService.TryGetCached(drive.Name))??DashboardStorageService.LastSnapshot;
-        if(cached is null){ScanScopeText.Text=L("No scan yet","لم يتم الفحص بعد");return;}
-        ApplySnapshot(cached,true);
+        if(DashboardStorageService.LastSnapshot is {} cached) ApplySnapshot(cached,true);
+        else ScanScopeText.Text=L("No scan yet","لم يتم الفحص بعد");
+    }
+
+    private void RestoreAfterInterruptedScan(bool cancelled)
+    {
+        if(DashboardStorageService.LastSnapshot is {} previous)
+        {
+            ApplySnapshot(previous,true);
+            string status=ScanStatus.Text;
+            LocalizedPresentation.SetRuns(ScanStatus,L(
+                cancelled?"Scan cancelled. ":"Unable to scan this location. ",
+                cancelled?"أُلغي الفحص. ":"تعذر فحص هذا الموقع. ")+status);
+            return;
+        }
+        scanIncomplete=true;
+        if(cancelled) language.Text(ScanStatus,"Scan cancelled; partial results may be shown.","أُلغي الفحص؛ قد تظهر نتائج جزئية.");
+        else language.Text(ScanStatus,"Unable to scan this location.","تعذر فحص هذا الموقع.");
     }
 
     private void ApplySnapshot(StorageSnapshot result,bool cached)
@@ -491,14 +509,29 @@ public partial class DashboardView : UserControl
     {
         if(IsWithinButton(e.OriginalSource as DependencyObject))return;
         var row=FindRow(e.OriginalSource as DependencyObject);
-        if(row==null||openInBrowser==null)return;
+        if(row==null||BrowserOperationsService.IsProfileDataPath(row.Path))return;
         try
         {
-            if(row.IsDirectory)openInBrowser(row.Path,row.Path);
-            else openInBrowser(Path.GetDirectoryName(row.Path)??scanRoot,row.Path);
+            if(row.IsDirectory)openInBrowser?.Invoke(row.Path,row.Path);
+            else openInBrowser?.Invoke(Path.GetDirectoryName(row.Path)??scanRoot,row.Path);
             e.Handled=true;
         }
-        catch(Exception ex) when(ex is ArgumentException or IOException) {activity.Write("WARNING","Could not open storage item in File Browser: "+ex.Message);}
+        catch(Exception ex) when(ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {activity.WriteBilingual("WARNING","Could not open the selected storage item.","تعذر فتح عنصر التخزين المحدد.");CrashDiagnostics.Record("Open dashboard item",ex);}
+    }
+    private void LargestProtectedDoubleClick(object sender,MouseButtonEventArgs e)
+    {
+        if(e.ChangedButton!=MouseButton.Left||IsWithinButton(e.OriginalSource as DependencyObject))return;
+        var row=FindRow(e.OriginalSource as DependencyObject);
+        if(row==null||!BrowserOperationsService.IsProfileDataPath(row.Path))return;
+        e.Handled=true;
+        try
+        {
+            if(row.IsDirectory)openInBrowser?.Invoke(row.Path,row.Path);
+            else Process.Start(BrowserOperationsService.ExplorerStart(row.Path,false))?.Dispose();
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {activity.WriteBilingual("WARNING","Could not open the selected storage item.","تعذر فتح عنصر التخزين المحدد.");CrashDiagnostics.Record("Open dashboard item",ex);}
     }
     private static bool IsWithinButton(DependencyObject? source)
     {

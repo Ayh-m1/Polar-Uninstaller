@@ -1,5 +1,6 @@
 param(
-    [string]$MakeNsis = (Join-Path ${env:ProgramFiles(x86)} 'NSIS/Bin/makensis.exe')
+    [string]$MakeNsis = (Join-Path ${env:ProgramFiles(x86)} 'NSIS/Bin/makensis.exe'),
+    [switch]$Release
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +11,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The project version must have
 if (!(Test-Path -LiteralPath $MakeNsis -PathType Leaf)) { throw "NSIS not found: $MakeNsis" }
 
 $buildId = [DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff')
-$output = Join-Path $PSScriptRoot "Build/TestBuilds/v$version/$buildId"
+$output = if ($Release) { Join-Path $PSScriptRoot "Build/Releases/v$version" }
+          else { Join-Path $PSScriptRoot "Build/TestBuilds/v$version/$buildId" }
 $stage = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('polar-package-' + [guid]::NewGuid().ToString('N')))).FullName
 $exe = Join-Path $stage 'PolarUninstaller.exe'
 $setup = Join-Path $stage "PolarUninstaller-Setup-v$version.exe"
@@ -31,15 +33,23 @@ try {
     }
     Set-Content -LiteralPath $sums -Value $checksums -Encoding ascii
 
-    New-Item -ItemType Directory -Path $output | Out-Null
-    Copy-Item -LiteralPath $exe, $setup, $sums -Destination $output
+    if ($Release -and (Test-Path -LiteralPath $output -PathType Container)) {
+        $previous = @(Get-ChildItem -LiteralPath $output -File | Where-Object Name -in @(
+            'PolarUninstaller.exe', "PolarUninstaller-Setup-v$version.exe", 'SHA256SUMS.txt'))
+        if ($previous.Count) {
+            $backup = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "Build/Backups/v$version-$buildId")
+            Copy-Item -LiteralPath $previous.FullName -Destination $backup.FullName
+        }
+    }
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    Copy-Item -LiteralPath $exe, $setup, $sums -Destination $output -Force
     foreach ($file in $binaries) {
         $copied = Join-Path $output $file.Name
         $hash = (Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($checksums -notcontains "$hash  $($file.Name)") { throw "Checksum mismatch: $copied" }
     }
     Get-ChildItem -LiteralPath $output -File | Select-Object FullName, Length
-    Write-Output "Verified test package: $output"
+    Write-Output "Verified package: $output"
 }
 finally {
     foreach ($file in @($exe, $setup, $sums)) {

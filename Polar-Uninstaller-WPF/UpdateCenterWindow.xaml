@@ -12,7 +12,7 @@
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
-
+            
         <Setter Property="fx:CalmHover.Radius" Value="8"/><Setter Property="fx:CalmHover.Kind" Value="Primary"/></Style>
         <Style x:Key="SecondaryUpdateButton" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
             <Setter Property="Padding" Value="20,9" />
@@ -23,6 +23,13 @@
     </Window.Resources>
 
     <Grid>
+      <Grid x:Name="UpdateThemeBackground" FlowDirection="LeftToRight" IsHitTestVisible="False">
+        <Rectangle Fill="{DynamicResource WindowThemeBase}" />
+        <Rectangle Fill="{DynamicResource WindowThemeCenter}" />
+        <Rectangle Fill="{DynamicResource WindowThemeTop}" />
+        <Rectangle Fill="{DynamicResource WindowThemeBottom}" />
+      </Grid>
+      <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -32,7 +39,7 @@
         </Grid.RowDefinitions>
 
         <!-- Branding and update headline -->
-        <Border Grid.Row="0" Padding="28,22,28,20" Background="{DynamicResource DialogSurfaceBrush}" BorderBrush="{DynamicResource ChromeBorder}" BorderThickness="0,0,0,1">
+        <Border Grid.Row="0" Padding="28,22,28,20" BorderBrush="{DynamicResource ChromeBorder}" BorderThickness="0,0,0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -87,7 +94,6 @@
                         <TextBlock x:Name="WhatsNewHeading" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ChromeText}" TextWrapping="Wrap" />
                         <TextBlock x:Name="ReleaseMeta" FontSize="11" Foreground="{DynamicResource HomeDimBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBlock x:Name="NotesLanguageHint" Grid.Column="1" FontSize="11" Foreground="{DynamicResource HomeDimBrush}" Margin="12,2,0,0" MaxWidth="280" TextWrapping="Wrap" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
                 </Grid>
                 <Border Grid.Row="1" BorderBrush="{DynamicResource ChromeBorder}" BorderThickness="0,1,0,0">
                     <FlowDocumentScrollViewer x:Name="NotesViewer" Margin="10,6,10,8" Background="Transparent" BorderThickness="0" Focusable="True" IsToolBarVisible="False" IsSelectionEnabled="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MinHeight="120" />
@@ -104,11 +110,12 @@
         </StackPanel>
 
         <!-- Exactly two decision buttons, always outside the scrolling notes -->
-        <Border Grid.Row="4" Margin="0,18,0,0" Padding="28,16,28,18" Background="{DynamicResource DialogSurfaceBrush}" BorderBrush="{DynamicResource ChromeBorder}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="4" Margin="0,18,0,0" Padding="28,16,28,18" BorderBrush="{DynamicResource ChromeBorder}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="UpdateLaterButton" Style="{StaticResource SecondaryUpdateButton}" Click="UpdateLaterClick" />
                 <Button x:Name="UpdateNowButton" Style="{StaticResource PrimaryUpdateButton}" Margin="10,0,0,0" Click="UpdateNowClick" />
             </StackPanel>
         </Border>
+      </Grid>
     </Grid>
 </Window>

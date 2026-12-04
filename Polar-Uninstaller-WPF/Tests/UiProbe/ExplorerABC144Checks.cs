@@ -169,3 +169,6 @@ internal static class ExplorerABC144Checks
         Console.WriteLine($"{checks} checks, {failures} failures. Owned fixtures only; no live Recycle Bin or installer. Renders: {root}");return failures==0?0:1;
     }
 }
+
+
+

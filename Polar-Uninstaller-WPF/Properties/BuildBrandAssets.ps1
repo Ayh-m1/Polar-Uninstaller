@@ -67,3 +67,4 @@ foreach($layout in @(@('InstallerWelcome.bmp',164,314,128),@('InstallerHeader.bm
  $stream=[IO.File]::Create((Join-Path $assets $layout[0]));try{$encoder.Save($stream)}finally{$stream.Dispose()}
 }
 'Built clearer, larger PU icon frames directly from flat source letterforms; original source files preserved.'
+

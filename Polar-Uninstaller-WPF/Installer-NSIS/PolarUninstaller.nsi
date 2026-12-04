@@ -1,10 +1,10 @@
-﻿; Polar Uninstaller NSIS Installer
+; Polar Uninstaller NSIS Installer
 ; Version, output file and application EXE can be supplied on the command line:
 ;   makensis /DVERSION=1.0.129 /DOUTFILE=... /DAPPEXE=... PolarUninstaller.nsi
 ; The defaults match the current source version.
 
 !ifndef VERSION
-!define VERSION "1.0.153"
+!define VERSION "1.0.154"
 !endif
 !ifndef OUTFILE
 !define OUTFILE "PolarUninstaller-Setup-v${VERSION}.exe"

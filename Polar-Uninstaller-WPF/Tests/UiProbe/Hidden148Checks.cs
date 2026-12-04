@@ -13,7 +13,8 @@ internal static partial class Parts146Checks
     internal static int RunHidden148()
     {
         Setup("Hidden148");
-        string folder=Path.Combine(Path.GetTempPath(),"Polar148-"+Guid.NewGuid().ToString("N"));
+        // Keep the ordinary-delete fixture outside AppData, which is now read-only in the browser.
+        string folder=Path.Combine(root,"file-browser-fixture");
         Directory.CreateDirectory(folder);
         string AddFolder(string name,FileAttributes attributes=0)
         {
@@ -130,13 +131,7 @@ internal static partial class Parts146Checks
         Check(systemEntries.All(name=>DirectProtected(Path.Combine(volume,name,"probe"))),"Direct removal cannot target the newly protected volume locations");
         if(local.Length>0)
         {
-            try
-            {
-                BrowserOperationsService.ValidateDeletion(Path.Combine(local,"Temp"));
-                Check(true,"The existing policy still permits an ordinary AppData child");
-            }
-            catch(DirectoryNotFoundException) { Console.WriteLine("SKIP AppData Temp directory is absent"); }
-            catch(FileNotFoundException) { Console.WriteLine("SKIP AppData Temp directory is absent"); }
+            Check(Protected(Path.Combine(local,"Temp")),"Manual deletion is blocked for AppData descendants");
         }
 
         string link=Path.Combine(folder,"junction");
@@ -187,7 +182,7 @@ internal static partial class Parts146Checks
         foreach(bool arabic in new[]{false,true})
         {
             var currentNotes=ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(arabic),"1.0.148");
-            Check(AppInfo.Version=="1.0.150"&&currentNotes?.Entries.Count==9,"Complete v1.0.148 notes remain embedded (Arabic="+arabic+")");
+            Check(currentNotes?.Entries.Count==9,"Complete v1.0.148 notes remain embedded (Arabic="+arabic+")");
             var buildContent=typeof(ReleaseNotesView).GetMethod("BuildReleaseContent",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;
             var releasePanel=(StackPanel)buildContent.Invoke(null,new object?[]{currentNotes,arabic})!;
             var columns=releasePanel.Children.OfType<WrapPanel>().Single();
