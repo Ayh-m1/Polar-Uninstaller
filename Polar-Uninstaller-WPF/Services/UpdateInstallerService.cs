@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -23,6 +23,7 @@ public sealed record UpdateLaunchResult(bool Success, string? Error = null);
 public static class UpdateInstallerService
 {
     public const string ApplyUpdateArgument = "--apply-update";
+    private const string UninstallRoot = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PolarUninstallerWpfRust";
     private const int WaitForParentMilliseconds = 30000;
     private const int ReadyTimeoutMilliseconds = 60000;
@@ -442,15 +443,33 @@ public static class UpdateInstallerService
             try
             {
                 using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-                using var key = baseKey.OpenSubKey(UninstallKey);
-                string? location = key?.GetValue("InstallLocation") as string;
-                if (string.IsNullOrWhiteSpace(location)) continue;
-                string normalized = Path.GetFullPath(Environment.ExpandEnvironmentVariables(location.Trim().Trim('"')));
-                if (PathEquals(normalized, targetDirectory)) return normalized;
+                using var known = baseKey.OpenSubKey(UninstallKey);
+                if (NormalizedInstallLocation(known) is string knownLocation && PathEquals(knownLocation, targetDirectory))
+                    return knownLocation;
+
+                // MSI packages register under their ProductCode instead of the
+                // NSIS key, so match any uninstall entry that points at the same
+                // directory. The install directory is owned by Polar and unique.
+                using var uninstall = baseKey.OpenSubKey(UninstallRoot);
+                if (uninstall == null) continue;
+                foreach (string name in uninstall.GetSubKeyNames())
+                {
+                    if (string.Equals(name, "PolarUninstallerWpfRust", StringComparison.OrdinalIgnoreCase)) continue;
+                    using RegistryKey? candidate = uninstall.OpenSubKey(name);
+                    if (NormalizedInstallLocation(candidate) is string location && PathEquals(location, targetDirectory))
+                        return location;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { }
         }
         return null;
+    }
+
+    private static string? NormalizedInstallLocation(RegistryKey? key)
+    {
+        if (key?.GetValue("InstallLocation") is not string raw || string.IsNullOrWhiteSpace(raw)) return null;
+        try { return Path.GetFullPath(Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'))); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
     }
 
     private static void SetInstalledVersion(string installLocation, string version)
@@ -460,15 +479,22 @@ public static class UpdateInstallerService
             try
             {
                 using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-                using var key = baseKey.OpenSubKey(UninstallKey, writable: true);
-                if (key == null) continue;
-                string? location = key.GetValue("InstallLocation") as string;
-                if (string.IsNullOrWhiteSpace(location)) continue;
-                string normalized = Path.GetFullPath(Environment.ExpandEnvironmentVariables(location.Trim().Trim('"')));
-                if (!PathEquals(normalized, installLocation)) continue;
-                key.SetValue("DisplayVersion", version, RegistryValueKind.String);
-
-                WpfUpdateService.Log($"Installed DisplayVersion updated to {version}.");
+                using var uninstall = baseKey.OpenSubKey(UninstallRoot, writable: true);
+                if (uninstall == null) continue;
+                bool updated = false;
+                foreach (string name in uninstall.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using RegistryKey? key = uninstall.OpenSubKey(name, writable: true);
+                        if (key == null || NormalizedInstallLocation(key) is not string location) continue;
+                        if (!PathEquals(location, installLocation)) continue;
+                        key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+                        updated = true;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { }
+                }
+                if (updated) WpfUpdateService.Log($"Installed DisplayVersion updated to {version}.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { }
         }

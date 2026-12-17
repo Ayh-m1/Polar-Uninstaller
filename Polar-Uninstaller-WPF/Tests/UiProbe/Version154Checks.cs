@@ -122,8 +122,56 @@ internal static partial class Parts146Checks
                 new[]{"WindowThemeBase","WindowThemeCenter","WindowThemeTop","WindowThemeBottom"}.Select(key=>app.Resources[key])),
                 theme+": update window uses the live theme background and gradient brushes");
         }
-        Check(AppInfo.Version=="1.0.154"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==4&&
-            ReleaseNotesService.LoadCurrent(true)?.Entries.Count==4,"What's New includes the four v1.0.154 changes in both languages");
+        string? openedSupportUrl = null;
+        var support = new SupportWindow(true, url => openedSupportUrl = url);
+        var supportBackground = (Grid)support.FindName("SupportThemeBackground");
+        Check(support.ResizeMode == ResizeMode.CanResize && support.WindowStartupLocation == WindowStartupLocation.CenterOwner &&
+            support.FlowDirection == FlowDirection.RightToLeft &&
+            supportBackground.Children.OfType<Rectangle>().Select(rectangle => rectangle.Fill).SequenceEqual(
+                new[] { "WindowThemeBase", "WindowThemeCenter", "WindowThemeTop", "WindowThemeBottom" }.Select(key => app.Resources[key])),
+            "Support window is resizable, centered on the owner and uses the live theme background");
+        var supportButton = (Button)support.FindName("SupportButton");
+        var closeButton = (Button)support.FindName("CloseButton");
+        Check(Equals(((TextBlock)support.FindName("MessageLine1")).Text, "البرنامج مجاني بالكامل.") &&
+            Equals(((TextBlock)support.FindName("MessageLine2")).Text, "إذا حبيت تدعم المطوّر، اضغط على الزر واكتب الاسم التالي.") &&
+            Equals(supportButton.Content, "افتح صفحة الدعم") && Equals(closeButton.Content, "ربما لاحقًا") &&
+            support.FindName("SupportHeart") is System.Windows.Shapes.Path { Fill: not null },
+            "Arabic support window shows the short sentences, heart, open-page button and later button");
+        Check(Equals(((TextBlock)support.FindName("NameAyhm")).Text, "Ayhm") &&
+            ((TextBlock)support.FindName("NameAyhm")).FlowDirection == FlowDirection.LeftToRight &&
+            Equals(((TextBlock)support.FindName("NameMoon")).Text, "moon_ayhm") &&
+            ((TextBlock)support.FindName("NameMoon")).FlowDirection == FlowDirection.LeftToRight &&
+            Equals(((TextBlock)support.FindName("NameAiham")).Text, "أيهم") &&
+            new[] { "CopyAyhm", "CopyMoon", "CopyAiham" }.Select(name => ((Button)support.FindName(name)).Tag as string).SequenceEqual(SupportWindow.SupporterNames),
+            "Each supporter name is a separate chip with its own copy button and Latin names stay left-to-right");
+        var copyAyhm = (Button)support.FindName("CopyAyhm");
+        var copyAyhmGlyph = (TextBlock)copyAyhm.Content;
+        bool clipboardAvailable = true;
+        try { Clipboard.SetText("probe"); }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException) { clipboardAvailable = false; }
+        copyAyhm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (clipboardAvailable)
+            Check(copyAyhmGlyph.Text == "\uE73E" && Clipboard.GetText() == "Ayhm",
+                "Copy button copies the exact name and changes its icon to a check mark");
+        supportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(SupportWindow.SupportUrl == "https://polarwolves.com/supportus/p1682342912" && openedSupportUrl == SupportWindow.SupportUrl,
+            "The support button opens the current support website");
+        var supportEn = new SupportWindow(false, _ => { });
+        Check(supportEn.FlowDirection == FlowDirection.LeftToRight &&
+            Equals(((TextBlock)supportEn.FindName("MessageLine1")).Text, "Polar Uninstaller is completely free.") &&
+            Equals(((TextBlock)supportEn.FindName("MessageLine2")).Text, "If you'd like to support the developer, press the button and type the name below.") &&
+            Equals(((Button)supportEn.FindName("SupportButton")).Content, "Open Support Page") &&
+            Equals(((Button)supportEn.FindName("CloseButton")).Content, "Maybe Later"),
+            "English support window shows the short sentences and English buttons");
+        var supportContent = (FrameworkElement)support.Content;
+        supportContent.Measure(new Size(support.Width, double.PositiveInfinity));
+        var supportEnContent = (FrameworkElement)supportEn.Content;
+        supportEnContent.Measure(new Size(supportEn.Width, double.PositiveInfinity));
+        Check(supportContent.DesiredSize.Height <= support.Height - 32 &&
+            supportEnContent.DesiredSize.Height <= supportEn.Height - 32,
+            "Support window height fits its content in both languages without extra empty space");
+        Check(AppInfo.Version=="1.0.155"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==3&&
+            ReleaseNotesService.LoadCurrent(true)?.Entries.Count==3,"What's New includes the three v1.0.155 changes in both languages");
         return Finish("Version154");
 
         static bool IsDeletionBlocked(string path)

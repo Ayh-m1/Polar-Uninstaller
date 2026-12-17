@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WiX v4+ definition for the Polar Uninstaller MSI package.
+
+  Build (from the repository root):
+    wix build Polar-Uninstaller-WPF/Installer-WiX/PolarUninstaller.wxs -arch x64 ^
+      -d Version=1.0.155 -d SourceExe=<path to PolarUninstaller.exe> ^
+      -o PolarUninstaller-Setup-v1.0.155.msi
+
+  The MSI installs the same files and the same per-machine location as the
+  NSIS setup so either installer can replace the other. It is still subject
+  to Microsoft Store policy 10.2.9: the MSI and the executable it contains
+  must be signed with a CA-trusted code signing certificate.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Polar Uninstaller"
+           Manufacturer="Polar"
+           Version="$(var.Version)"
+           UpgradeCode="D77FCFC4-20F4-43FE-9197-CD408C97B0C6"
+           Scope="perMachine"
+           Language="1033"
+           Compressed="yes"
+           InstallerVersion="500">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Polar Uninstaller is already installed."
+                  Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Polar Uninstaller" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Polar Uninstaller" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Component Id="MainExecutable" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="PolarUninstallerExe"
+            Source="$(var.SourceExe)"
+            KeyPath="yes">
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="AppMenuFolder"
+                  Name="Polar Uninstaller"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="yes" />
+        <Shortcut Id="DesktopShortcut"
+                  Directory="DesktopFolder"
+                  Name="Polar Uninstaller"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="yes" />
+      </File>
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+    </Component>
+
+    <Feature Id="ProductFeature" Title="Polar Uninstaller" Level="1">
+      <ComponentRef Id="MainExecutable" />
+    </Feature>
+  </Package>
+</Wix>

@@ -312,7 +312,7 @@ public partial class MainWindow : Window
         }
         CommunityNav.Children.Clear();
         AddCommunityButton("discord", L("Discord", "ديسكورد"), () => OpenCommunityLink("https://discord.gg/plr"));
-        AddCommunityButton("support", L("Support & Donate", "الدعم والتبرع"), () => OpenCommunityLink("https://polarwolves.com/supportus/p1682342912"));
+        AddCommunityButton("support", L("Support & Donate", "الدعم والتبرع"), OpenSupport);
         AddCommunityButton("feedback", L("Feedback & Reports", "الملاحظات والبلاغات"), OpenFeedback);
         }
         if(rebuildPage) PageContent.Content = BuildPageSafely();
@@ -354,6 +354,13 @@ public partial class MainWindow : Window
                 MessageBox.Show(this, L("Could not open the link in your browser. You can open it manually:\n", "تعذر فتح الرابط في المتصفح. يمكنك فتحه يدويًا:\n") + url, "Polar Uninstaller", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
+    }
+
+    private void OpenSupport()
+    {
+        activity.Write("INFO", "Support window opened.");
+        var dialog = new SupportWindow(arabic, OpenCommunityLink) { Owner = this, Icon = Icon };
+        dialog.ShowDialog();
     }
 
     private void OpenFeedback()

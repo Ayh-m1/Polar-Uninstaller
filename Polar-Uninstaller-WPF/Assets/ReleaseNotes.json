@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.0.155",
+    "en": [
+      "New Features: Polar Uninstaller is now also available as an MSI package for managed and offline deployments.",
+      "New Features: Support & Donate opens a themed in-app window with a button to the support page and one-tap copy for each supporter name.",
+      "Fixes: After an in-app update, Apps & Features shows the current version for MSI installations."
+    ],
+    "ar": [
+      "ميزات جديدة: أصبح Polar Uninstaller متاحًا أيضًا كحزمة MSI للنشر المُدار والتثبيت دون اتصال.",
+      "ميزات جديدة: يفتح زر «الدعم والتبرع» نافذة داخلية بنفس ثيم البرنامج، مع زر لفتح صفحة الدعم وزر نسخ لكل اسم من أسماء الدعم.",
+      "إصلاحات: بعد التحديث من داخل التطبيق، تعرض «إضافة أو إزالة البرامج» الإصدار الحالي لتثبيتات MSI."
+    ]
+  },
+  {
     "version": "1.0.154",
     "en": [
       "Fixes: Dashboard restores the last completed scan, including its folder, results, totals, and time, even after restarting. An interrupted scan leaves the previous completed result available.",
