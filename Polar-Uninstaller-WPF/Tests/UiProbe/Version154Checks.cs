@@ -170,8 +170,8 @@ internal static partial class Parts146Checks
         Check(supportContent.DesiredSize.Height <= support.Height - 32 &&
             supportEnContent.DesiredSize.Height <= supportEn.Height - 32,
             "Support window height fits its content in both languages without extra empty space");
-        Check(AppInfo.Version=="1.0.156"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==7&&
-            ReleaseNotesService.LoadCurrent(true)?.Entries.Count==7,"What's New includes the seven v1.0.156 changes in both languages");
+        Check(AppInfo.Version=="1.0.157"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==4&&
+            ReleaseNotesService.LoadCurrent(true)?.Entries.Count==4,"What's New includes the four v1.0.157 changes in both languages");
         return Finish("Version154");
 
         static bool IsDeletionBlocked(string path)

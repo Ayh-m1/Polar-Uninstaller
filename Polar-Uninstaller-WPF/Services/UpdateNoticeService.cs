@@ -6,7 +6,7 @@ namespace PolarUninstallerWpf.Services;
 /// </summary>
 public static class UpdateNoticeService
 {
-    public const string NoticeVersion = "1.0.156";
+    public const string NoticeVersion = "1.0.157";
 
     /// <summary>True when this launch follows an upgrade. Older settings files
     /// predate <c>LastSeenVersion</c>, so an existing settings file counts as an

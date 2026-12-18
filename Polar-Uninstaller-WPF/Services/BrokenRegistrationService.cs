@@ -13,16 +13,19 @@ public sealed record BrokenRegistrationResult(int Removed, int Failed, bool Regi
 /// </summary>
 public static class BrokenRegistrationService
 {
-    public static bool IsBroken(InstalledProgram program)
+    public static bool IsBroken(InstalledProgram program) => IsBroken(program, CancellationToken.None);
+
+    public static bool IsBroken(InstalledProgram program, CancellationToken token)
     {
         if (program.Registration is null) return false;
+        token.ThrowIfCancellationRequested();
         bool commandAvailable = UninstallCommandService.TryParse(program.Uninstall, out var executable, out _) &&
             executable.Length > 0 &&
             File.Exists(Environment.ExpandEnvironmentVariables(executable.Trim().Trim('"')));
         if (commandAvailable) return false;
         string location = InventoryMerger.NormalizePath(program.Location);
         if (location.Length > 0 && Directory.Exists(location) &&
-            LauncherMetadataDiscovery.HasPayload(location, CancellationToken.None)) return false;
+            LauncherMetadataDiscovery.HasPayload(location, token)) return false;
         return true;
     }
 

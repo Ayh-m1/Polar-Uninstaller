@@ -40,7 +40,7 @@ public sealed class SharedLeftoverScanner
         var records=await registryService.CaptureAsync(program);
         var links=await ShortcutLeftoverService.ScanAsync(program,token);
         IReadOnlyList<OwnedDataFolder> data=includePersonalData?await OwnedDataService.ScanAsync(program,token):Array.Empty<OwnedDataFolder>();
-        IReadOnlyList<RegistryCleanupTarget>? settings=includePersonalData?await Task.Run(()=>RegistryCleanupService.CaptureSettings(program),token):null;
+        IReadOnlyList<RegistryCleanupTarget>? settings=includePersonalData?await Task.Run(()=>RegistryCleanupService.CaptureSettings(program, token: token),token):null;
         string root=InventoryMerger.NormalizePath(program.Location);
         var executables=(program.IconCandidates??Array.Empty<string>()).Prepend(program.IconPath).Select(InstallationPathResolver.Executable).Where(p=>root.Length>0&&p.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase)&&p.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)&&!System.IO.Path.GetFileName(p).Contains("unins",StringComparison.OrdinalIgnoreCase)&&!System.IO.Path.GetFileName(p).Equals("update.exe",StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if(root.Length>0&&Directory.Exists(root))

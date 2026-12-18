@@ -84,7 +84,7 @@ public sealed class DeepLeftoverService
         {
             var settings = new Dictionary<string, RegistryCleanupTarget>(StringComparer.OrdinalIgnoreCase);
             IReadOnlyList<RegistryCleanupTarget> fresh;
-            try { fresh = await Task.Run(() => RegistryCleanupService.CaptureSettings(program, inventory), token); }
+            try { fresh = await Task.Run(() => RegistryCleanupService.CaptureSettings(program, inventory, token), token); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { fresh = Array.Empty<RegistryCleanupTarget>(); }
             foreach (var target in fresh)
@@ -259,27 +259,38 @@ public sealed class DeepLeftoverService
             }
         }
 
-        foreach (var item in files)
-        {
-            token.ThrowIfCancellationRequested();
-            string hash = "";
-            if (item.Bytes <= MaxHashedReviewFileBytes)
+        // Hash independent files in parallel; this is the dominant cost for a
+        // large installation. Personal files are never selected for deletion,
+        // so they are not hashed at all.
+        var reviewed = new (ReviewFile File, bool Personal)?[files.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, files.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token },
+            async (index, ct) =>
             {
-                try
+                var item = files[index];
+                bool personal = RemovalDataPolicy.Preserve(item.Path, root);
+                string hash = "";
+                if (!personal && item.Bytes <= MaxHashedReviewFileBytes)
                 {
-                    await using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-                    hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, token));
+                    try
+                    {
+                        await using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+                        hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return; }
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { continue; }
-            }
-            var fingerprint = new ReviewFile(item.Path, item.Bytes, item.Written, hash);
-            bool personal = RemovalDataPolicy.Preserve(item.Path, root);
-            results.Add(new DeepLeftoverCandidate(personal ? "Personal data" : "File", item.Path, item.Bytes,
-                personal
+                reviewed[index] = (new ReviewFile(item.Path, item.Bytes, item.Written, hash), personal);
+            });
+        foreach (var entry in reviewed)
+        {
+            if (entry is not { } value) continue;
+            var fingerprint = value.File;
+            results.Add(new DeepLeftoverCandidate(value.Personal ? "Personal data" : "File", fingerprint.Path, fingerprint.Bytes,
+                value.Personal
                     ? "Personal settings or data inside the verified installation folder; not selected automatically"
                     : "Remaining file inside the verified installation folder; checked before deletion",
-                !personal,
+                !value.Personal,
                 ct => RemoveReviewFileAsync(fingerprint, root, otherLocations, ct),
                 () => File.Exists(fingerprint.Path)));
         }

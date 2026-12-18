@@ -20,11 +20,15 @@
     "version": "1.0.157",
     "en": [
       "Fixes: Epic Games Launcher installations using the newer EGL v2 installation log (%LOCALAPPDATA%\\com.epicgames.eglv2) are now discovered as verified Epic games, including games whose Windows uninstall registration exposes only the official Epic Games launcher URI. Fall Guys, River City Girls 2, Rocket League, and similar titles now receive the Games Uninstall action.",
-      "Improvements: Uninstall monitoring now also checks the EGL v2 installation log, including incomplete updates, so removal is never reported as confirmed while Epic still records the game."
+      "Improvements: Uninstall monitoring now also checks the EGL v2 installation log, including incomplete updates, so removal is never reported as confirmed while Epic still records the game.",
+      "Fixes: Deep Uninstall stays responsive and can be cancelled during leftover cleanup. Very large leftover sets are now time-limited instead of leaving the window stuck, and the result explains what was skipped.",
+      "Improvements: A broken uninstall registration is cleaned without blocking the interface, and cleanup progress shows the current file."
     ],
     "ar": [
       "إصلاحات: تُكتشف الآن تثبيتات Epic Games Launcher التي تستخدم سجل التثبيت الأحدث EGL v2 في LocalAppData\\com.epicgames.eglv2 كألعاب Epic متحقق منها، بما فيها الألعاب التي يعرض تسجيل إزالتها في Windows رابط لانشر Epic Games الرسمي فقط. فتحصل ألعاب مثل Fall Guys وRiver City Girls 2 وRocket League وغيرها على إجراء إزالة الألعاب.",
-      "تحسينات: تتحقق مراقبة الإزالة الآن أيضًا من سجل تثبيت EGL v2، بما في ذلك التحديثات غير المكتملة، حتى لا تُبلَّغ الإزالة كمؤكدة ما دام Epic يسجّل اللعبة."
+      "تحسينات: تتحقق مراقبة الإزالة الآن أيضًا من سجل تثبيت EGL v2، بما في ذلك التحديثات غير المكتملة، حتى لا تُبلَّغ الإزالة كمؤكدة ما دام Epic يسجّل اللعبة.",
+      "إصلاحات: تبقى الإزالة العميقة سريعة الاستجابة ويمكن إلغاؤها أثناء تنظيف البقايا. مجموعات البقايا الكبيرة جدًا صارت محدودة بوقت بدل تعليق النافذة، وتوضح النتيجة ما تم تجاوزه.",
+      "تحسينات: يُنظّف تسجيل إلغاء التثبيت المعطل دون إيقاف الواجهة، ويعرض تقدم التنظيف الملف الحالي."
     ]
   },
   {

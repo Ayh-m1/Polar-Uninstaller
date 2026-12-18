@@ -60,7 +60,8 @@ public static class RegistryCleanupService
     /// </summary>
     public static IReadOnlyList<RegistryCleanupTarget> CaptureSettings(
         InstalledProgram program,
-        IReadOnlyList<InstalledProgram>? inventory = null)
+        IReadOnlyList<InstalledProgram>? inventory = null,
+        CancellationToken token = default)
     {
         var results = new List<RegistryCleanupTarget>();
         string location = InventoryMerger.NormalizePath(program.Location);
@@ -86,6 +87,7 @@ public static class RegistryCleanupService
             // eligible when a value references the verified installation.
             foreach (string name in SafeNames(software))
             {
+                token.ThrowIfCancellationRequested();
                 if (++vendors > MaxVendors) break;
                 if (ProtectedRoots.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
                 if (IsProtectedName(name)) continue;
@@ -102,6 +104,7 @@ public static class RegistryCleanupService
             // or with a value that references the verified installation.
             foreach (string vendorName in SafeNames(software))
             {
+                token.ThrowIfCancellationRequested();
                 if (++vendors > MaxVendors) break;
                 if (ProtectedRoots.Contains(vendorName, StringComparer.OrdinalIgnoreCase)) continue;
                 if (IsProtectedName(vendorName)) continue;
@@ -110,6 +113,7 @@ public static class RegistryCleanupService
                 string vendorProduct = InstallationPathResolver.NormalizeProduct(vendorName);
                 foreach (string productName in SafeNames(vendor))
                 {
+                    token.ThrowIfCancellationRequested();
                     if (++products > MaxProducts) break;
                     if (ProtectedRoots.Contains(productName, StringComparer.OrdinalIgnoreCase)) continue;
                     if (IsProtectedName(productName) || IsProtectedName(vendorName)) continue;
@@ -155,6 +159,7 @@ public static class RegistryCleanupService
                 string currentSid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "";
                 foreach (string sid in SafeNames(users))
                 {
+                    token.ThrowIfCancellationRequested();
                     if (!sid.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) ||
                         sid.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase) ||
                         sid.Equals(currentSid, StringComparison.OrdinalIgnoreCase)) continue;

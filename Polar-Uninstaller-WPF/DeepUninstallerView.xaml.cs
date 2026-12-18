@@ -562,11 +562,26 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         IReadOnlyList<InstalledProgram> inventory,CancellationToken token)
     {
         if(batchActive)return null;
+        // Leftover cleanup is secondary to the already verified removal. Each
+        // phase is bounded so a very large game folder can never leave the
+        // window stuck, and both phases run entirely off the UI thread.
+        var phaseLimit=TimeSpan.FromSeconds(90);
         try
         {
             SetStatus("Scanning verified leftovers…","جارٍ فحص البقايا المتحقق منها…");
             var service=new DeepLeftoverService();
-            var candidates=await service.ScanAsync(snapshot,inventory,removalVerified:true,token);
+            IReadOnlyList<DeepLeftoverCandidate> candidates;
+            using(var scanBudget=CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                scanBudget.CancelAfter(phaseLimit);
+                try { candidates=await Task.Run(()=>service.ScanAsync(snapshot,inventory,removalVerified:true,scanBudget.Token),scanBudget.Token); }
+                catch(OperationCanceledException) when(!token.IsCancellationRequested)
+                {
+                    SetStatus("Leftover scan reached its time limit; the verified removal result is unchanged.","بلغ فحص البقايا حدّه الزمني؛ نتيجة الإزالة المتحقق منها لم تتغير.");
+                    activity.Write("WARNING",L("The post-uninstall leftover scan reached its time limit; remaining leftovers were skipped.","بلغ فحص بقايا ما بعد الإزالة حدّه الزمني؛ تم تجاوز البقايا المتبقية."));
+                    return null;
+                }
+            }
             if(candidates.Count==0)return null;
             token.ThrowIfCancellationRequested();
             // Cleanup runs without a review page: exact Registry entries (backed
@@ -580,7 +595,18 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             }
             var progress=new Progress<string>(path=>SetStatus(lang=>
                 BidiText.Localize(lang,"Removing verified leftovers… ","جارٍ حذف البقايا المتحقق منها… ")+DisplayFormat.Directional(path,lang)));
-            var result=await service.ApplyAsync(selected,progress,token);
+            DeepLeftoverResult result;
+            using(var applyBudget=CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                applyBudget.CancelAfter(phaseLimit);
+                try { result=await Task.Run(()=>service.ApplyAsync(selected,progress,applyBudget.Token),applyBudget.Token); }
+                catch(OperationCanceledException) when(!token.IsCancellationRequested)
+                {
+                    SetStatus("Leftover cleanup reached its time limit; the verified removal result is unchanged.","بلغ تنظيف البقايا حدّه الزمني؛ نتيجة الإزالة المتحقق منها لم تتغير.");
+                    activity.Write("WARNING",L("Post-uninstall leftover cleanup reached its time limit; some leftovers were skipped.","بلغ تنظيف بقايا ما بعد الإزالة حدّه الزمني؛ تم تجاوز بعض البقايا."));
+                    return null;
+                }
+            }
             foreach(string message in result.Messages)activity.Write(result.Failed>0?"WARNING":"INFO",LocalizeRemovalMessage(message));
             string severity=result.Failed>0?"WARNING":"INFO";
             activity.WriteBilingual(severity,
@@ -870,7 +896,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
     private async Task CleanBrokenRegistrationAsync(ProgramCard card,CancellationToken token)
     {
         SetStatus("Backing up and removing the broken uninstall registration…","جارٍ نسخ تسجيل إلغاء التثبيت المعطل احتياطيًا وإزالته…");
-        var result=await BrokenRegistrationService.CleanAsync(card.Program,token:token);
+        var result=await Task.Run(()=>BrokenRegistrationService.CleanAsync(card.Program,token:token),token);
         foreach(string message in result.Messages)
             activity.Write(result.Failed>0?"WARNING":"INFO",LocalizeRemovalMessage(message));
         if(result.RegistrationGone)
@@ -909,7 +935,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             if(decision.UsesOfficialUninstaller&&!current.Any(p=>UninstallVerificationService.Matches(p,card.Program)&&string.Equals(p.Uninstall,card.Program.Uninstall,StringComparison.OrdinalIgnoreCase)))
             {SetStatus("The installation registration changed. Refresh before removing it.","تغيّر سجل التثبيت. حدّث القائمة قبل الإزالة.");return;}
             if(deep!=decision.DeepEnabled){SetStatus(decision.Explanation);return;}
-            if(deep&&!decision.GamesEnabled&&BrokenRegistrationService.IsBroken(card.Program))
+            if(deep&&!decision.GamesEnabled&&await Task.Run(()=>BrokenRegistrationService.IsBroken(card.Program,token),token))
             {
                 await CleanBrokenRegistrationAsync(card,token);
                 return;
