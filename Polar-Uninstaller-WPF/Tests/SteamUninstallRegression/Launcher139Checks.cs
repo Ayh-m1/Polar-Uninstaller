@@ -18,7 +18,7 @@ internal static class Launcher139Checks
             File.WriteAllText(Path.Combine(game, "game.exe"), "synthetic fixture, never executed");
             string manifest = Path.Combine(root, "game.item"), index = Path.Combine(root, "LauncherInstalled.dat");
             void Manifest(object entry) => File.WriteAllText(manifest, JsonSerializer.Serialize(entry));
-            IReadOnlyList<InstalledProgram> Epic() => LauncherMetadataDiscovery.Epic(default, _ => { }, new[] { manifest }, Array.Empty<string>());
+            IReadOnlyList<InstalledProgram> Epic() => LauncherMetadataDiscovery.Epic(default, _ => { }, new[] { manifest }, Array.Empty<string>(), Array.Empty<string>());
             Manifest(new { AppName = "synthetic-app", CatalogItemId = "synthetic-id", InstallLocation = game, LaunchExecutable = "game.exe", InstallSize = "3145728" });
             var epic = Epic().Single();
             Check(epic.SizeKb == 3072, "Epic string-valued InstallSize accepted");
@@ -33,7 +33,7 @@ internal static class Launcher139Checks
             Manifest(new { AppName = "synthetic-app", InstallLocation = game, LaunchExecutable = "../outside.exe" });
             Check(Epic().Count == 0, "Epic executable path traversal rejected");
             File.WriteAllText(index, JsonSerializer.Serialize(new { InstallationList = new[] { new { AppName = "synthetic-app", InstallLocation = game, ItemId = "synthetic-id" } } }));
-            IReadOnlyList<InstalledProgram> Index() => LauncherMetadataDiscovery.Epic(default, _ => { }, Array.Empty<string>(), new[] { index });
+            IReadOnlyList<InstalledProgram> Index() => LauncherMetadataDiscovery.Epic(default, _ => { }, Array.Empty<string>(), new[] { index }, Array.Empty<string>());
             Check(Index().Count == 0, "Epic stale index without installed game manifest rejected");
             Directory.CreateDirectory(Path.Combine(game, ".egstore"));
             File.WriteAllText(Path.Combine(game, ".egstore", "game.mancpn"), "{\"AppName\":\"synthetic-app\"}");

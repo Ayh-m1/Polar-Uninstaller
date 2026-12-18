@@ -96,7 +96,11 @@ public partial class MainWindow : Window
         backgroundLayer.Children.Add(backgroundBottomRight);
         WindowSurface.Children.Insert(0, backgroundLayer);
         Render();
-        ContentRendered += async (_, _) => await SafeTasks.Run(StartupUpdateCheckAsync,"Startup update notification");
+        ContentRendered += async (_, _) =>
+        {
+            ShowUpdateNotice();
+            await SafeTasks.Run(StartupUpdateCheckAsync, "Startup update notification");
+        };
         activity.Write("INFO", AppInfo.Name+" v"+AppInfo.Version+" started.");
         if (settingsService.LoadError is string loadError) activity.Write("WARNING", "Settings could not be loaded: " + loadError);
         Closing += SaveOnClose;
@@ -109,6 +113,29 @@ public partial class MainWindow : Window
         try{await settingsService.FlushAsync().WaitAsync(TimeSpan.FromSeconds(2));await SafeTasks.Run(()=>Task.Run(()=>AtomicStateFile.Write(Path.Combine(AppSafety.LogDirectory,"performance.json"),System.Text.Json.JsonSerializer.Serialize(PerformanceTrace.Snapshot()),false)),"Save performance timings").WaitAsync(TimeSpan.FromSeconds(1));}
         catch(Exception error){CrashDiagnostics.Record("Shutdown settings flush",error);}
         shutdownReady=true;IconWorkerPool.StopAll();activity.Write("INFO","Application shutting down.");_=Dispatcher.BeginInvoke(new Action(Close));
+    }
+
+    /// <summary>Shows the one-time notice after an upgrade, then remembers the
+    /// running version. A fresh installation has no stored settings and is
+    /// never shown the upgrade notice.</summary>
+    private void ShowUpdateNotice()
+    {
+        try
+        {
+            var settings = settingsService.Load();
+            string current = AppInfo.Version;
+            if (UpdateNoticeService.ShouldShow(settings.LastSeenVersion, current, settingsService.HasStoredSettings))
+            {
+                var notice = new UpdateNoticeWindow(arabic) { Owner = this };
+                notice.ShowDialog();
+            }
+            if (!string.Equals(settings.LastSeenVersion, current, StringComparison.OrdinalIgnoreCase))
+                settingsService.Save(settings with { LastSeenVersion = current });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            activity.Write("WARNING", "The update notice could not be shown or saved: " + error.Message);
+        }
     }
     private string L(string en, string ar) => BidiText.Localize(arabic,en,ar);
     private static Brush B(string color) => (Brush)new BrushConverter().ConvertFromString(color)!;

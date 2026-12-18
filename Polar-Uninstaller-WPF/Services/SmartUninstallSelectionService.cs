@@ -35,6 +35,9 @@ public static class SmartUninstallSelectionService
                     ? new(UninstallMethod.Unavailable, "No verified game uninstall route is available. Direct deletion is blocked to protect launcher records, shared files and saves.", "لا يتوفر مسار إزالة متحقق منه لهذه اللعبة. الحذف المباشر محظور لحماية سجلات اللانشر والملفات المشتركة والحفظ.")
                     : new(UninstallMethod.Games, route.DetailEn, route.DetailAr, route);
             }
+            if (BrokenRegistrationService.IsBroken(program))
+                return new(UninstallMethod.Deep, "The registered uninstaller and the installation payload are missing. Deep Uninstall backs up and removes this exact uninstall registration without deleting any file.",
+                    "مزيل التثبيت المسجل وملفات التثبيت مفقودة. تنسخ الإزالة العميقة تسجيل إلغاء التثبيت المطابق احتياطيًا وتزيله دون حذف أي ملف.");
             if (UninstallCommandService.TryParse(program.Uninstall, out _, out _))
                 return new(UninstallMethod.Deep, "Deep Uninstall runs the registered official uninstaller, verifies removal, then automatically cleans eligible leftovers. Personal settings and files are preserved.",
                     "تشغّل الإزالة العميقة المزيل الرسمي المسجل وتتحقق من الإزالة ثم تنظّف البقايا المؤهلة تلقائيًا، مع الحفاظ على الملفات والإعدادات الشخصية.",UsesOfficialUninstaller:true);

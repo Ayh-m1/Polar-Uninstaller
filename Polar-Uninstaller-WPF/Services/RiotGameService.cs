@@ -321,13 +321,17 @@ public static class RiotGameService
                         string publisher = Convert.ToString(item?.GetValue("Publisher")) ?? "";
                         string command = Convert.ToString(item?.GetValue("UninstallString")) ?? "";
                         string location = Convert.ToString(item?.GetValue("InstallLocation")) ?? "";
-                        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(location)) continue;
+                        if (string.IsNullOrWhiteSpace(name)) continue;
                         bool riot = publisher.Contains("Riot Games", StringComparison.OrdinalIgnoreCase) ||
                                     name.Contains("Riot", StringComparison.OrdinalIgnoreCase) ||
                                     command.Contains("RiotClientServices.exe", StringComparison.OrdinalIgnoreCase);
                         if (!riot) continue;
                         if (IsProtectedComponentName(name, location, publisher)) continue;
                         string productId = ParseProductId(command);
+                        // An official --uninstall-product command remains valuable
+                        // evidence when Windows omitted InstallLocation; the
+                        // metadata/index location is merged by product id later.
+                        if (productId.Length == 0 && (location.Length == 0 || !Directory.Exists(location))) continue;
                         if (productId.Length == 0) productId = NormalizeProduct(name);
                         if (productId.Length == 0 || IsGameMode(productId)) continue;
                         long? sizeKb = null;

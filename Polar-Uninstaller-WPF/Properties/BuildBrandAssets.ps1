@@ -1,4 +1,4 @@
-# Preserve source artwork. Enlarge only Windows-icon composition as requested;
+﻿# Preserve source artwork. Enlarge only Windows-icon composition as requested;
 # the original transparent UI logo files remain byte-for-byte unchanged.
 param([string]$SourceRoot=(Join-Path $PSScriptRoot '../../Logo-Candidates/Polar_Icons'),
       [string]$ProjectRoot=(Join-Path $PSScriptRoot '..'))

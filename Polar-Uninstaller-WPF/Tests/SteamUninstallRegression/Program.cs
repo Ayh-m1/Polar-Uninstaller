@@ -25,6 +25,8 @@ if (args.Contains("--quick152")) return await Quick152Checks.RunAsync();
 if (args.Contains("--large-games152")) return await LargeGame152Checks.RunAsync();
 if (args.Length >= 1 && args[0] == "--steam153") return await Steam153Checks.RunAsync(args.Skip(1).ToArray());
 if (args.Contains("--epic-direct")) return await EpicDirectChecks.RunAsync();
+if (args.Contains("--epic-eglv2")) return EpicEglV2Checks.Run();
+if (args.Contains("--depth156")) return await RemovalDepthChecks.RunAsync();
 if(args.Length==2&&args[0]=="--launcher-fixture-uninstall")return LauncherExpansionChecks.RemoveFixture(args[1]);
 if(args.Contains("--launchers"))return await LauncherExpansionChecks.RunAsync();
 if(args.Contains("--launcher-coverage"))return await LauncherExpansionChecks.AuditAsync();

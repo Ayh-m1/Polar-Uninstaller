@@ -35,7 +35,7 @@ public sealed class LauncherInventoryService(Action<string>? diagnostic = null)
                     if (ubisoft != null) foreach (var id in ubisoft.GetSubKeyNames())
                     {
                         token.ThrowIfCancellationRequested(); using var game = ubisoft.OpenSubKey(id);
-                        string loc = Convert.ToString(game?.GetValue("InstallDir") ?? game?.GetValue("InstallPath") ?? game?.GetValue("InstallLocation")) ?? "";
+                        string loc = Convert.ToString(game?.GetValue("InstallDir") ?? game?.GetValue("InstallPath") ?? game?.GetValue("InstallLocation") ?? game?.GetValue("InstallFolder") ?? game?.GetValue("Path")) ?? "";
                         if (LauncherMetadataDiscovery.HasPayload(loc, token)) Add(Convert.ToString(game?.GetValue("DisplayName")) ?? Path.GetFileName(loc.TrimEnd('\\', '/')), "Ubisoft", loc, icon: Convert.ToString(game?.GetValue("DisplayIcon")) ?? "", identifier: "ubisoft:" + id);
                     }
                 }
@@ -44,7 +44,7 @@ public sealed class LauncherInventoryService(Action<string>? diagnostic = null)
                 {
                     token.ThrowIfCancellationRequested(); if (name.Contains("launcher", StringComparison.OrdinalIgnoreCase) || name.Contains("social club", StringComparison.OrdinalIgnoreCase)) continue;
                     using var game = rockstar.OpenSubKey(name);
-                    string location=Convert.ToString(game?.GetValue("InstallFolder") ?? game?.GetValue("Install Folder"))??"";
+                    string location=Convert.ToString(game?.GetValue("InstallFolder") ?? game?.GetValue("Install Folder") ?? game?.GetValue("InstallFolderX64") ?? game?.GetValue("InstallLocation") ?? game?.GetValue("InstallPath") ?? game?.GetValue("Path"))??"";
                     string icon=Convert.ToString(game?.GetValue("DisplayIcon") ?? game?.GetValue("ExePath") ?? game?.GetValue("Executable"))??"";
                     if(icon.Length>0&&!Path.IsPathRooted(icon)&&Path.IsPathFullyQualified(location))icon=Path.Combine(location,icon);
                     if (LauncherMetadataDiscovery.HasPayload(location, token)) Add(name, "Rockstar Games", location, icon: icon, identifier: "rockstar:" + name);
@@ -63,8 +63,8 @@ public sealed class LauncherInventoryService(Action<string>? diagnostic = null)
         try { results.AddRange(LauncherMetadataDiscovery.BattleNet(token)); }
         catch (Exception ex) when (LauncherMetadataDiscovery.ReadFailure(ex)) { Report("Battle.net: Agent database unreadable (" + ex.GetType().Name + ")."); }
 
-        // Battle.net: discover installed Blizzard games through their Windows uninstall
-        // registration, which uses Blizzard Uninstaller.exe with a --uid= product id.
+        // Native Windows uninstall registrations are authoritative for launchers
+        // whose ARP rows use official product keys or Blizzard's Agent UID command.
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
         {
@@ -85,22 +85,67 @@ public sealed class LauncherInventoryService(Action<string>? diagnostic = null)
                         string command = Convert.ToString(item?.GetValue("UninstallString")) ?? "";
                         string location = Convert.ToString(item?.GetValue("InstallLocation")) ?? "";
                         if (string.IsNullOrWhiteSpace(name)) continue;
-                        if (!command.Contains("Blizzard Uninstaller.exe", StringComparison.OrdinalIgnoreCase)) continue;
-                        var uidMatch = Regex.Match(command, @"--uid=(?:""([^""]+)""|([^\s""]+))", RegexOptions.IgnoreCase);
-                        string uid = uidMatch.Success ? (uidMatch.Groups[1].Success && uidMatch.Groups[1].Value.Length > 0 ? uidMatch.Groups[1].Value : uidMatch.Groups[2].Value) : "";
-                        uid = uid.Trim().Trim('"');
-                        if (string.IsNullOrWhiteSpace(uid) || uid.Equals("battle.net", StringComparison.OrdinalIgnoreCase)) continue;
-                        // Optional ARP InstallLocation can be absent. Recover only from
-                        // a matching Agent UID, never from a guessed game name/path.
-                        if (string.IsNullOrWhiteSpace(location)) location = results.FirstOrDefault(x => x.Identifier.Equals("battlenet:" + uid, StringComparison.OrdinalIgnoreCase))?.Location ?? "";
-                        if (string.IsNullOrWhiteSpace(location) || !LauncherMetadataDiscovery.HasPayload(location, token)) continue;
-                        long? sizeKb = null;
-                        var size = item?.GetValue("EstimatedSize");
-                        if (long.TryParse(Convert.ToString(size), out long parsed) && parsed > 0) sizeKb = parsed;
-                        string icon = Convert.ToString(item?.GetValue("DisplayIcon")) ?? "";
-                        var icons = new List<string>();
-                        if (icon.Length > 0) icons.Add(icon);
-                        results.Add(new(name.Trim(), string.IsNullOrWhiteSpace(publisher) ? "Blizzard Entertainment" : publisher, Convert.ToString(item?.GetValue("DisplayVersion")) ?? "", location, icon, sizeKb, command, "Battle.net", "battlenet:" + uid, null, icons, true));
+                        long? SizeKb()
+                        {
+                            var value = item?.GetValue("EstimatedSize");
+                            return long.TryParse(Convert.ToString(value), out long parsed) && parsed > 0 ? parsed : null;
+                        }
+                        List<string> Icons()
+                        {
+                            string icon = Convert.ToString(item?.GetValue("DisplayIcon")) ?? "";
+                            return icon.Length > 0 ? new List<string> { icon } : new List<string>();
+                        }
+                        string Version() => Convert.ToString(item?.GetValue("DisplayVersion")) ?? "";
+                        bool AddFallback(string identifier, string fallbackLocation, string fallbackPublisher, bool allowEmptyLocation = false)
+                        {
+                            if (!allowEmptyLocation && (string.IsNullOrWhiteSpace(fallbackLocation) || !LauncherMetadataDiscovery.HasPayload(fallbackLocation, token))) return false;
+                            if (results.Any(existing => existing.Identifier.Equals(identifier, StringComparison.OrdinalIgnoreCase) &&
+                                    LeftoverService.EqualPath(existing.Location, fallbackLocation))) return false;
+                            var icons = Icons();
+                            results.Add(new(name.Trim(), string.IsNullOrWhiteSpace(publisher) ? fallbackPublisher : publisher, Version(),
+                                fallbackLocation, icons.FirstOrDefault() ?? "", SizeKb(), command, identifier.StartsWith("gog:", StringComparison.OrdinalIgnoreCase) ? "GOG" :
+                                identifier.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase) ? "Ubisoft" : "Battle.net", identifier, null, icons, true));
+                            return true;
+                        }
+
+                        // GOG ARP row with verified local goggame-<id>.info metadata.
+                        var gogMatch = Regex.Match(keyName, @"^(?:GOG Game )?(\d+)(?:_is1)?$", RegexOptions.IgnoreCase);
+                        bool gogContext = gogMatch.Success || publisher.Contains("GOG", StringComparison.OrdinalIgnoreCase) ||
+                            command.Contains("unins000.exe", StringComparison.OrdinalIgnoreCase) && keyName.All(c => char.IsAsciiDigit(c) || c == '_');
+                        if (gogContext)
+                        {
+                            string gogId = LauncherMetadataDiscovery.GogInfoId(location, token);
+                            if (gogId.Length > 0 && AddFallback("gog:" + gogId, location, "GOG.com")) continue;
+                        }
+
+                        // Ubisoft registers each game as "Uplay Install <productId>".
+                        var uplayMatch = Regex.Match(keyName, @"^Uplay Install ([A-Za-z0-9._-]{1,128})$", RegexOptions.IgnoreCase);
+                        if (uplayMatch.Success)
+                        {
+                            string uid = uplayMatch.Groups[1].Value;
+                            string fallbackLocation = location;
+                            if (string.IsNullOrWhiteSpace(fallbackLocation) || !LauncherMetadataDiscovery.HasPayload(fallbackLocation, token))
+                                fallbackLocation = results.FirstOrDefault(x => x.Identifier.Equals("ubisoft:" + uid, StringComparison.OrdinalIgnoreCase) &&
+                                    LauncherMetadataDiscovery.HasPayload(x.Location, token))?.Location ?? "";
+                            if (fallbackLocation.Length > 0 && AddFallback("ubisoft:" + uid, fallbackLocation, "Ubisoft")) continue;
+                        }
+
+                        // Battle.net: the Agent UID is the official product identity.
+                        if (command.Contains("Blizzard Uninstaller.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var uidMatches = Regex.Matches(command, @"--uid=(?:""([^""]+)""|([^\s""]+))", RegexOptions.IgnoreCase);
+                            if (uidMatches.Count != 1) continue;
+                            string uid = (uidMatches[0].Groups[1].Success && uidMatches[0].Groups[1].Value.Length > 0
+                                ? uidMatches[0].Groups[1].Value : uidMatches[0].Groups[2].Value).Trim().Trim('"');
+                            if (!Regex.IsMatch(uid, @"^[A-Za-z0-9._-]{1,128}$") || uid.Equals("battle.net", StringComparison.OrdinalIgnoreCase)) continue;
+                            // Optional ARP InstallLocation can be absent. Recover only from
+                            // a matching Agent UID, never from a guessed game name/path.
+                            string fallbackLocation = location;
+                            if (string.IsNullOrWhiteSpace(fallbackLocation) || !LauncherMetadataDiscovery.HasPayload(fallbackLocation, token))
+                                fallbackLocation = results.FirstOrDefault(x => x.Identifier.Equals("battlenet:" + uid, StringComparison.OrdinalIgnoreCase) &&
+                                    LauncherMetadataDiscovery.HasPayload(x.Location, token))?.Location ?? "";
+                            if (fallbackLocation.Length > 0 && AddFallback("battlenet:" + uid, fallbackLocation, "Blizzard Entertainment")) continue;
+                        }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException) { }
                 }

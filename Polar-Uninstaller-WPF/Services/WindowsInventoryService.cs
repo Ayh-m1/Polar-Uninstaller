@@ -1,4 +1,7 @@
 using Microsoft.Win32;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PolarUninstallerWpf.Services;
 
@@ -11,6 +14,77 @@ public sealed record InstalledProgram(string Name, string Publisher, string Vers
 
 public sealed class WindowsInventoryService
 {
+    /// <summary>Reads the official product identity from an Epic Games ARP
+    /// uninstall URI (com.epicgames.launcher://apps/namespace:catalog:app).</summary>
+    internal static string EpicProductId(string uninstall)
+    {
+        if (string.IsNullOrEmpty(uninstall)) return "";
+        var match = System.Text.RegularExpressions.Regex.Match(uninstall,
+            "com\\.epicgames\\.launcher://apps/([0-9a-fA-F]{32}):([0-9a-fA-F]{32}):([A-Za-z0-9._-]{1,128})(?=[/?#\\s\"']|$)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return match.Success ? "epic:" + match.Groups[2].Value : "";
+    }
+
+    /// <summary>Reads the official product identity exposed by each launcher's
+    /// Windows uninstall registration, without trusting a display name alone.</summary>
+    internal static string LauncherProductId(string keyName, string publisher, string location, string command)
+    {
+        if (string.IsNullOrWhiteSpace(keyName)) return "";
+        // Ubisoft registers each game as "Uplay Install <productId>".
+        var uplay = System.Text.RegularExpressions.Regex.Match(keyName, @"^Uplay Install ([A-Za-z0-9._-]{1,128})$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (uplay.Success && (publisher.Contains("Ubisoft", StringComparison.OrdinalIgnoreCase) ||
+            command.Contains("Ubisoft", StringComparison.OrdinalIgnoreCase) || command.Contains("Uplay", StringComparison.OrdinalIgnoreCase) ||
+            LauncherMetadataDiscovery.UbisoftIdAtLocation(location).Length > 0))
+            return "ubisoft:" + uplay.Groups[1].Value;
+        // Battle.net games use Blizzard Uninstaller.exe --uid=<productId>.
+        if (command.Contains("Blizzard Uninstaller.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            var uids = System.Text.RegularExpressions.Regex.Matches(command, @"--uid=(?:""([^""]+)""|([^\s""]+))",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (uids.Count == 1)
+            {
+                string uid = (uids[0].Groups[1].Success && uids[0].Groups[1].Value.Length > 0
+                    ? uids[0].Groups[1].Value : uids[0].Groups[2].Value).Trim().Trim('"');
+                if (Regex.IsMatch(uid, @"^[A-Za-z0-9._-]{1,128}$") &&
+                    !new[] { "battle.net", "agent", "bna" }.Contains(uid, StringComparer.OrdinalIgnoreCase))
+                    return "battlenet:" + uid;
+            }
+        }
+        // GOG games carry their exact numeric product id in goggame-<id>.info.
+        if (location.Length > 0 && Directory.Exists(location) &&
+            (publisher.Contains("GOG", StringComparison.OrdinalIgnoreCase) ||
+             Regex.IsMatch(keyName, @"^(?:GOG Game )?\d+_is1$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
+             Regex.IsMatch(keyName, @"^GOG Game \d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+        {
+            string gog = LauncherMetadataDiscovery.GogInfoId(location);
+            if (gog.Length > 0) return "gog:" + gog;
+        }
+        // Ubisoft/Rockstar fallbacks match an official registry install path.
+        if (publisher.Contains("Ubisoft", StringComparison.OrdinalIgnoreCase) ||
+            command.Contains("Ubisoft", StringComparison.OrdinalIgnoreCase) || command.Contains("Uplay", StringComparison.OrdinalIgnoreCase))
+        {
+            string ubisoft = LauncherMetadataDiscovery.UbisoftIdAtLocation(location);
+            if (ubisoft.Length > 0) return "ubisoft:" + ubisoft;
+        }
+        if (publisher.Contains("Rockstar", StringComparison.OrdinalIgnoreCase) ||
+            command.Contains("Rockstar", StringComparison.OrdinalIgnoreCase))
+        {
+            string rockstar = LauncherMetadataDiscovery.RockstarNameAtLocation(location);
+            if (rockstar.Length > 0) return "rockstar:" + rockstar;
+        }
+        // EA games are identified by their game-specific installerdata.xml next
+        // to an official EA publisher registration with a parseable uninstaller.
+        if (location.Length > 0 && Directory.Exists(location) &&
+            (publisher.Contains("Electronic Arts", StringComparison.OrdinalIgnoreCase) || publisher.Equals("EA", StringComparison.OrdinalIgnoreCase)) &&
+            UninstallCommandService.TryParse(command, out _, out _))
+        {
+            string ea = EaGameDiscovery.ProductId(Path.Combine(location, "__Installer", "installerdata.xml"));
+            if (ea.Length > 0) return "ea:" + ea;
+        }
+        return "";
+    }
+
     public Task<IReadOnlyList<InstalledProgram>> GetInstalledAsync(CancellationToken cancellationToken = default) =>
         Task.Run<IReadOnlyList<InstalledProgram>>(() =>
         {
@@ -43,8 +117,9 @@ public sealed class WindowsInventoryService
                             if (string.IsNullOrWhiteSpace(name) || Convert.ToString(item?.GetValue("SystemComponent")) == "1") continue;
                             var size = item?.GetValue("EstimatedSize");
                             long? sizeKb = long.TryParse(Convert.ToString(size), out long parsed) && parsed > 0 ? parsed : null;
+                            string uninstallString = Convert.ToString(item?.GetValue("UninstallString")) ?? "";
                             string command = UninstallCommandService.ResolveRegistered(
-                                Convert.ToString(item?.GetValue("UninstallString"))??"",Convert.ToString(item?.GetValue("QuietUninstallString"))??"",
+                                uninstallString,Convert.ToString(item?.GetValue("QuietUninstallString"))??"",
                                 Convert.ToString(item?.GetValue("ModifyPath"))??"",keyName,Convert.ToString(item?.GetValue("WindowsInstaller"))=="1");
                             var steam = System.Text.RegularExpressions.Regex.Match(keyName + " " + command, @"(?:Steam App\s+|steam://uninstall/)(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                             string identifier = steam.Success ? "steam:" + steam.Groups[1].Value : "";
@@ -71,8 +146,14 @@ public sealed class WindowsInventoryService
                             {
                                 string riotProduct = RiotGameService.ParseProductId(command);
                                 if (riotProduct.Length > 0) identifier = "riot:" + riotProduct;
+                                else
+                                {
+                                    string epicProduct = EpicProductId(uninstallString);
+                                    if (epicProduct.Length > 0) identifier = epicProduct;
+                                    else identifier = LauncherProductId(keyName, publisher, location, uninstallString);
+                                }
                             }
-                            bool managed=Convert.ToString(item?.GetValue("WindowsInstaller"))=="1" || !string.IsNullOrEmpty(Convert.ToString(item?.GetValue("ReleaseType"))) || !string.IsNullOrEmpty(Convert.ToString(item?.GetValue("ParentKeyName"))) || Convert.ToString(item?.GetValue("NoRemove"))=="1" || riotProtected || identifier.StartsWith("riot:", StringComparison.OrdinalIgnoreCase);
+                            bool managed=Convert.ToString(item?.GetValue("WindowsInstaller"))=="1" || !string.IsNullOrEmpty(Convert.ToString(item?.GetValue("ReleaseType"))) || !string.IsNullOrEmpty(Convert.ToString(item?.GetValue("ParentKeyName"))) || Convert.ToString(item?.GetValue("NoRemove"))=="1" || riotProtected || identifier.StartsWith("riot:", StringComparison.OrdinalIgnoreCase) || identifier.StartsWith("epic:", StringComparison.OrdinalIgnoreCase) || identifier.StartsWith("battlenet:", StringComparison.OrdinalIgnoreCase) || identifier.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase) || identifier.StartsWith("rockstar:", StringComparison.OrdinalIgnoreCase) || identifier.StartsWith("gog:", StringComparison.OrdinalIgnoreCase) || identifier.StartsWith("ea:", StringComparison.OrdinalIgnoreCase);
                             programs.Add(new(name.Trim(), publisher, Convert.ToString(item?.GetValue("DisplayVersion")) ?? "", location, icon, sizeKb, command, "Windows", identifier, null, icons,managed)
                             {RegisteredIcon=icon,Registration=new(hive,view,@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\"+keyName,name.Trim(),Convert.ToString(item?.GetValue("InstallLocation"))??"",Convert.ToString(item?.GetValue("UninstallString"))??"",Convert.ToString(item?.GetValue("DisplayVersion"))??"")});
                         }

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -5,12 +6,16 @@ using Microsoft.Win32;
 
 namespace PolarUninstallerWpf.Services;
 
+internal sealed record EpicInstallationLogEntry(string InstallationId, bool Complete, string Directory,
+    string Namespace, string ItemId, string ArtifactId, string LaunchExecutable, string Version);
+
 /// <summary>Read-only launcher installation evidence, independent of ARP registrations.
 /// Paths come from launcher records, never from a game-name list or a drive crawl.</summary>
 internal static class LauncherMetadataDiscovery
 {
     internal static bool ReadFailure(Exception e) => e is IOException or UnauthorizedAccessException
-        or System.Security.SecurityException or ArgumentException or JsonException or InvalidOperationException or FormatException or OverflowException;
+        or System.Security.SecurityException or ArgumentException or JsonException or InvalidOperationException
+        or FormatException or OverflowException or InvalidDataException or NotSupportedException;
     internal static string Text(JsonElement root, string key) => root.ValueKind == JsonValueKind.Object &&
         root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
@@ -54,8 +59,156 @@ internal static class LauncherMetadataDiscovery
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "UnrealEngineLauncher", "LauncherInstalled.dat")
     }.Concat(EpicDataRoots().Select(x => Path.Combine(x, "LauncherInstalled.dat"))).Distinct(StringComparer.OrdinalIgnoreCase);
 
+    // EGL v2 keeps one append-only installation log per user. These records are
+    // read-only discovery evidence; they never feed the old-item direct remover.
+    internal static IEnumerable<string> EpicEglLogs() => new[]
+    {
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "com.epicgames.eglv2", "installations.jsonl")
+    }.Where(File.Exists);
+
+    private static bool ValidEpicInstallationId(string id) =>
+        id.Length == 32 && id.All(char.IsAsciiHexDigit);
+
+    private static bool SafeEpicToken(string value) =>
+        value.Length is > 0 and <= 128 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
+    /// <summary>Matches a registry-recorded Ubisoft installation by its exact path.</summary>
+    internal static string UbisoftIdAtLocation(string location)
+    {
+        if (!Path.IsPathFullyQualified(location) || !Directory.Exists(location)) return "";
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                using var installs = baseKey.OpenSubKey(@"SOFTWARE\Ubisoft\Launcher\Installs");
+                if (installs == null) continue;
+                foreach (var id in installs.GetSubKeyNames())
+                {
+                    if (!SafeEpicToken(id)) continue;
+                    using var game = installs.OpenSubKey(id);
+                    string loc = Convert.ToString(game?.GetValue("InstallDir") ?? game?.GetValue("InstallPath") ??
+                        game?.GetValue("InstallLocation") ?? game?.GetValue("InstallFolder") ?? game?.GetValue("Path")) ?? "";
+                    if (loc.Length > 0 && LeftoverService.EqualPath(loc, location)) return id;
+                }
+            }
+            catch (Exception e) when (ReadFailure(e)) { }
+        }
+        return "";
+    }
+
+    /// <summary>Matches a registry-recorded Rockstar installation by its exact path.</summary>
+    internal static string RockstarNameAtLocation(string location)
+    {
+        if (!Path.IsPathFullyQualified(location) || !Directory.Exists(location)) return "";
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                using var rockstar = baseKey.OpenSubKey(@"SOFTWARE\Rockstar Games");
+                if (rockstar == null) continue;
+                foreach (var name in rockstar.GetSubKeyNames())
+                {
+                    if (!SafeEpicToken(name) || name.Contains("launcher", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("social club", StringComparison.OrdinalIgnoreCase)) continue;
+                    using var game = rockstar.OpenSubKey(name);
+                    string loc = Convert.ToString(game?.GetValue("InstallFolder") ?? game?.GetValue("Install Folder") ??
+                        game?.GetValue("InstallFolderX64") ?? game?.GetValue("InstallLocation") ?? game?.GetValue("InstallPath") ??
+                        game?.GetValue("Path")) ?? "";
+                    if (loc.Length > 0 && LeftoverService.EqualPath(loc, location)) return name;
+                }
+            }
+            catch (Exception e) when (ReadFailure(e)) { }
+        }
+        return "";
+    }
+
+    private static Dictionary<string, EpicInstallationLogEntry> ReadEpicInstallationLogs(
+        IEnumerable<string> logs, List<string>? malformed, CancellationToken token)
+    {
+        var latest = new Dictionary<string, EpicInstallationLogEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in logs)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(file)) continue;
+            foreach (var raw in File.ReadLines(file))
+            {
+                token.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(raw);
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) continue;
+                    string id = Text(root, "installationId");
+                    if (!ValidEpicInstallationId(id)) continue;
+                    bool complete = root.TryGetProperty("complete", out var flag) && flag.ValueKind == JsonValueKind.True;
+                    latest[id] = new EpicInstallationLogEntry(id, complete, Text(root, "dir"),
+                        Text(root, "namespace"), Text(root, "itemId"), Text(root, "artifactId"),
+                        Text(root, "launchExecutable"), Text(root, "version"));
+                }
+                catch (JsonException) { malformed?.Add(raw); }
+            }
+        }
+        return latest;
+    }
+
+    internal static IReadOnlyList<EpicInstallationLogEntry> EpicInstallationLogEntries(
+        IEnumerable<string>? logs = null, CancellationToken token = default) =>
+        ReadEpicInstallationLogs(logs ?? EpicEglLogs(), null, token).Values.ToArray();
+
+    /// <summary>Conservative read-only presence check used by the removal monitor.
+    /// The latest record per installation ID counts even while incomplete, and an
+    /// unparseable line that still names the product counts as present.</summary>
+    internal static bool EpicInstallationPresent(string itemId, string location,
+        IEnumerable<string>? logs = null, CancellationToken token = default)
+    {
+        var malformed = new List<string>();
+        var latest = ReadEpicInstallationLogs(logs ?? EpicEglLogs(), malformed, token);
+        foreach (var entry in latest.Values)
+            if ((itemId.Length > 0 && entry.ItemId.Equals(itemId, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(location) && !string.IsNullOrWhiteSpace(entry.Directory) &&
+                 LeftoverService.EqualPath(entry.Directory, location)))
+                return true;
+        if (itemId.Length > 0)
+            foreach (var raw in malformed)
+                if (raw.Contains(itemId, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool EpicManifestMagicPresent(string location, string installationId)
+    {
+        string file = Path.Combine(location, ".egstore", installationId + ".manifest");
+        try
+        {
+            if (!File.Exists(file)) return false;
+            if ((File.GetAttributes(file) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0) return false;
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 16, FileOptions.SequentialScan);
+            Span<byte> magic = stackalloc byte[4];
+            return stream.Read(magic) == 4 && BinaryPrimitives.ReadUInt32LittleEndian(magic) == 0x44BEC00C;
+        }
+        catch (Exception e) when (ReadFailure(e)) { return false; }
+    }
+
+    private static string EpicLaunchPath(string root, string relative)
+    {
+        if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Contains('\0')) return "";
+        try
+        {
+            string full = Path.GetFullPath(Path.Combine(root, relative));
+            if (!full.StartsWith(Path.GetFullPath(root).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(full)) return "";
+            return full;
+        }
+        catch (Exception e) when (ReadFailure(e) || e is NotSupportedException) { return ""; }
+    }
+
     internal static IReadOnlyList<InstalledProgram> Epic(CancellationToken token, Action<string> diagnostic,
-        IEnumerable<string>? manifests = null, IEnumerable<string>? indexes = null)
+        IEnumerable<string>? manifests = null, IEnumerable<string>? indexes = null, IEnumerable<string>? eglLogs = null)
     {
         var results = new List<InstalledProgram>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -115,12 +268,67 @@ internal static class LauncherMetadataDiscovery
                         try { Read(entry, true); } catch (Exception e) when (ReadFailure(e)) { diagnostic("Epic Games: invalid installation-index record."); }
             }
             catch (Exception e) when (ReadFailure(e)) { diagnostic("Epic Games: installation index unreadable (" + e.GetType().Name + ")."); }
+        try
+        {
+            foreach (var entry in EpicInstallationLogEntries(eglLogs, token))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!entry.Complete) continue;
+                string location = InventoryMerger.NormalizePath(entry.Directory);
+                if (location.Length == 0 || !Directory.Exists(location)) continue;
+                if (!SafeEpicToken(entry.Namespace) || !SafeEpicToken(entry.ItemId) || !SafeEpicToken(entry.ArtifactId)) continue;
+                string launch = EpicLaunchPath(location, entry.LaunchExecutable);
+                if (launch.Length == 0) continue;
+                if (!EpicManifestMagicPresent(location, entry.InstallationId)) continue;
+                if (!seen.Add(Path.GetFullPath(location))) continue;
+                string name = Path.GetFileName(location.TrimEnd('\\', '/'));
+                if (name.Length == 0) continue;
+                string launchUri = "com.epicgames.launcher://apps/" +
+                    Uri.EscapeDataString(entry.Namespace + ":" + entry.ItemId + ":" + entry.ArtifactId) + "?action=launch&silent=true";
+                results.Add(new InstalledProgram(name, "Epic Games", entry.Version, location, launch, null, "", "Epic Games",
+                    "epic:" + entry.ItemId, RequiresOfficialRemoval: true) { LaunchUri = launchUri });
+            }
+        }
+        catch (Exception e) when (ReadFailure(e)) { diagnostic("Epic Games: installation log unreadable (" + e.GetType().Name + ")."); }
         return results;
     }
 
     // Battle.net ProductDb fields follow the Agent schema also used by Lutris:
     // https://github.com/lutris/lutris/blob/master/lutris/util/battlenet/product_db.py
     // Unknown protobuf fields are skipped; malformed/truncated records fail closed.
+    /// <summary>Conservative read-only presence check used by the removal monitor.
+    /// Any Agent product record naming this UID or installation path counts as
+    /// present, even when its installed-state bit was cleared. Malformed data throws
+    /// so the caller fails closed instead of reporting a false completion.</summary>
+    internal static bool BattleNetPresent(string productUid, string location, string? database = null,
+        CancellationToken token = default)
+    {
+        string file = database ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Battle.net", "Agent", "product.db");
+        if (!File.Exists(file)) return false;
+        if (new FileInfo(file).Length > 32 * 1024 * 1024) throw new InvalidDataException("Battle.net database exceeds read limit.");
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var memory = new MemoryStream();
+        byte[] buffer = new byte[65536]; int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            token.ThrowIfCancellationRequested();
+            if (memory.Length + read > 32 * 1024 * 1024) throw new InvalidDataException("Battle.net database exceeds read limit.");
+            memory.Write(buffer, 0, read);
+        }
+        foreach (var field in Fields(memory.ToArray()).Where(x => x.Number == 1 && x.Bytes != null))
+        {
+            token.ThrowIfCancellationRequested();
+            var product = Fields(field.Bytes!);
+            string uid = StringField(product, 1);
+            var settings = Fields(BytesField(product, 3));
+            string installedAt = StringField(settings, 1);
+            if ((productUid.Length > 0 && uid.Equals(productUid, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(location) && !string.IsNullOrWhiteSpace(installedAt) &&
+                 LeftoverService.EqualPath(installedAt, location))) return true;
+        }
+        return false;
+    }
+
     internal static IReadOnlyList<InstalledProgram> BattleNet(CancellationToken token, bool requirePayload = true, string? database = null)
     {
         string file = database ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Battle.net", "Agent", "product.db");
@@ -150,6 +358,38 @@ internal static class LauncherMetadataDiscovery
             games.Add(new(name, "Blizzard Entertainment", StringField(baseState, 7), location, "", null, "", "Battle.net", "battlenet:" + uid, RequiresOfficialRemoval: true));
         }
         return games;
+    }
+
+    /// <summary>Reads the single verified GOG game identity from the game's own
+    /// top-level goggame-&lt;id&gt;.info metadata next to its payload.</summary>
+    internal static string GogInfoId(string location, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(location)) return "";
+        try
+        {
+            if (!Path.IsPathFullyQualified(location) || !Directory.Exists(location)) return "";
+            string full = Path.GetFullPath(location);
+            for (string? path = full; path != null; path = Path.GetDirectoryName(path))
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return "";
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in Directory.EnumerateFiles(full, "goggame-*.info", SearchOption.TopDirectoryOnly))
+            {
+                token.ThrowIfCancellationRequested();
+                var info = new FileInfo(file);
+                if (info.Length > 2 * 1024 * 1024 || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                using var json = JsonDocument.Parse(File.ReadAllBytes(file));
+                var entry = json.RootElement;
+                string id = Text(entry, "gameId");
+                if (id.Length == 0 && entry.ValueKind == JsonValueKind.Object &&
+                    entry.TryGetProperty("gameId", out var numeric) && numeric.ValueKind == JsonValueKind.Number)
+                    id = numeric.GetRawText();
+                if (id.Length == 0 || !id.All(char.IsAsciiDigit)) continue;
+                if (!Path.GetFileName(file).Equals("goggame-" + id + ".info", StringComparison.OrdinalIgnoreCase)) continue;
+                ids.Add(id);
+            }
+            return ids.Count == 1 ? ids.First() : "";
+        }
+        catch (Exception e) when (ReadFailure(e)) { return ""; }
     }
 
     internal static IReadOnlyList<InstalledProgram> Gog(CancellationToken token, Action<string> diagnostic)
@@ -199,6 +439,10 @@ internal static class LauncherMetadataDiscovery
                     string id = Text(entry, "gameId");
                     if (id.Length == 0 && entry.TryGetProperty("gameId", out var numeric) && numeric.ValueKind == JsonValueKind.Number) id = numeric.GetRawText();
                     if (id.Length == 0 || !id.All(char.IsAsciiDigit)) continue;
+                    // The GOG registry and the same game's info file often describe the
+                    // same installation; keep one record so diagnostics and counts agree.
+                    if (results.Any(existing => existing.Identifier.Equals("gog:" + id, StringComparison.OrdinalIgnoreCase) &&
+                            LeftoverService.EqualPath(existing.Location, root))) continue;
                     string name = Text(entry, "name"); if (name.Length == 0) name = Path.GetFileName(root);
                     results.Add(new(name, "GOG.com", "", root, "", null, "", "GOG", "gog:" + id, RequiresOfficialRemoval: true));
                 }

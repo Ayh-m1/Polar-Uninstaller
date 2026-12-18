@@ -84,22 +84,31 @@ public sealed class SharedLeftoverScanner
         }
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException){return new(false,"verification_access_denied",ex.Message);}
     }
-    public async Task<IReadOnlyList<LeftoverCandidate>> ScanAsync(UninstallSnapshot before,IReadOnlyList<InstalledProgram> inventory,IProgress<string>? progress,CancellationToken token,bool includePersonalData=false)
+    public async Task<IReadOnlyList<LeftoverCandidate>> ScanAsync(UninstallSnapshot before,IReadOnlyList<InstalledProgram> inventory,IProgress<string>? progress,CancellationToken token,bool includePersonalData=false,bool removalVerified=false)
     {
         var result=new List<LeftoverCandidate>();var service=registryService;
         token.ThrowIfCancellationRequested();
         string installation=InventoryMerger.NormalizePath(before.Program.Location);
+        bool executablePresent=UninstallVerificationService.AnyExecutablePresent(before.Executables);
+        bool runningProcess=DirectRemovalService.RunningProcesses(installation).Count>0;
         bool installationPresent=InstallationStillPresent(installation);
-        if(before.Executables.Count>0&&!UninstallVerificationService.AnyExecutablePresent(before.Executables)&&DirectRemovalService.RunningProcesses(installation).Count==0)
+        if(before.Executables.Count>0&&!executablePresent&&!runningProcess)
             installationPresent=false;
         bool protectedComponent=RiotGameService.IsProtectedComponent(before.Program);
         string product=InstallationPathResolver.NormalizeProduct(before.Program.Name);
         bool ambiguousProduct=inventory.Any(p=>!UninstallVerificationService.Matches(before.Program,p)&&InstallationPathResolver.NormalizeProduct(p.Name)==product&&product.Length>0);
+        // A confirmed removal lets the exact pre-uninstall registration be
+        // cleaned even when retained personal/settings files keep the folder
+        // nonempty. It never overrides a live executable, a running process,
+        // or a matching installation at another location.
+        bool movedInstallation=removalVerified&&inventory.Any(p=>UninstallVerificationService.Matches(before.Program,p)&&
+            InventoryMerger.NormalizePath(p.Location).Length>0&&!LeftoverService.EqualPath(p.Location,installation)&&Directory.Exists(p.Location));
+        bool verifiedRemoval=removalVerified&&!executablePresent&&!runningProcess&&!movedInstallation;
 
         // Registrations and settings keys are removed only after the associated
         // application is actually gone. Logs/temporary files alone do not count
         // as a live installation because they are cleaned below.
-        if(!installationPresent)
+        if(!installationPresent||verifiedRemoval)
         {
             progress?.Report("Registry");
             var remaining=await service.ScanAsync(before.Program,inventory,before.Registry);
@@ -130,7 +139,7 @@ public sealed class SharedLeftoverScanner
         }
 
         var discoveredData=includePersonalData?await OwnedDataService.ScanAsync(before.Program,token):Array.Empty<OwnedDataFolder>();
-        if(includePersonalData&&!protectedComponent)
+        if(includePersonalData&&!protectedComponent&&!ambiguousProduct)
         foreach(var data in before.Data.Concat(discoveredData).DistinctBy(d=>d.Path,StringComparer.OrdinalIgnoreCase))
         {
             token.ThrowIfCancellationRequested();
@@ -139,9 +148,10 @@ public sealed class SharedLeftoverScanner
             // whose executable ownership evidence has since changed.
             if(!discoveredData.Any(current=>LeftoverService.EqualPath(current.Path,data.Path)))continue;
             if(RiotGameService.IsSharedPath(data.Path))continue;
+            if(installation.Length>0&&(PathWithin(data.Path,installation)||PathWithin(installation,data.Path)))continue;
             // Main installer-managed components are never directly removed here.
             // This separate directory has product+publisher ownership evidence.
-            var owner=before.Program with{Location=data.Path,RequiresOfficialRemoval=false};
+            var owner=before.Program with{Location=data.Path,RequiresOfficialRemoval=false,Identifier="",Registration=null,Uninstall="",Source="Windows"};
             try{DirectRemovalService.Validate(owner,inventory);}catch(IOException){continue;}
             DirectRemovalResult? folderResult=null;
             result.Add(new("Folder",data.Path,data.Bytes,"Matching executable product and publisher metadata",async()=>{folderResult=await new DirectRemovalService().RemoveFilesAsync(owner,inventory,null);return folderResult.Messages.Append($"Removed {folderResult.Removed}; skipped {folderResult.Skipped}: {data.Path}").ToArray();},()=>Directory.Exists(data.Path)){FileResult=()=>folderResult,RequiresSeparateDataConsent=true});
@@ -214,9 +224,9 @@ public sealed class SharedLeftoverScanner
         UninstallSnapshot before,
         IReadOnlyList<InstalledProgram> inventory,
         IProgress<string>? progress,
-        CancellationToken token,IReadOnlySet<string>? authorizedTargets=null)
+        CancellationToken token,IReadOnlySet<string>? authorizedTargets=null,bool removalVerified=false)
     {
-        var candidates = await ScanAsync(before, inventory, progress, token);
+        var candidates = await ScanAsync(before, inventory, progress, token, removalVerified: removalVerified);
         int removed = 0, skipped = 0, failed = 0;
         int folders = 0, files = 0, registry = 0, shortcuts = 0;
         int registrySkipped = 0, registryFailed = 0;
@@ -304,6 +314,17 @@ public sealed class SharedLeftoverScanner
         var report = await service.ScanAsync(before.Program, inventory, Array.Empty<RegistryLeftover>());
         token.ThrowIfCancellationRequested();
         return report.Folders;
+    }
+
+    private static bool PathWithin(string child,string parent)
+    {
+        if(string.IsNullOrWhiteSpace(child)||string.IsNullOrWhiteSpace(parent))return false;
+        try
+        {
+            string full=Path.GetFullPath(child).TrimEnd('\\'),root=Path.GetFullPath(parent).TrimEnd('\\');
+            return full.Equals(root,StringComparison.OrdinalIgnoreCase)||full.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase);
+        }
+        catch(Exception ex)when(RemovalEngine.IsItemError(ex)){return true;}
     }
 
     private static bool InstallationStillPresent(string root)

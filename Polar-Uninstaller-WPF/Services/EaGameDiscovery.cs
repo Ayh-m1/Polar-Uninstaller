@@ -37,18 +37,22 @@ internal static class EaGameDiscovery
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        using var key=uninstall.OpenSubKey(keyName);string location=Convert.ToString(key?.GetValue("InstallLocation"))??"";
-                        if(!Path.IsPathFullyQualified(location)||!Directory.Exists(location))continue;
+                        using var key=uninstall.OpenSubKey(keyName);
                         string publisher=Convert.ToString(key?.GetValue("Publisher"))??"";
                         if(!publisher.Contains("Electronic Arts",StringComparison.OrdinalIgnoreCase)&&!publisher.Equals("EA",StringComparison.OrdinalIgnoreCase))continue;
                         string name=Convert.ToString(key?.GetValue("DisplayName"))??"";
                         if(name.Length==0||Regex.IsMatch(name,@"(?i)^(EA app|EA Desktop|Origin)$|anti.?cheat|easy.?anticheat|redistributable|runtime"))continue;
                         string command=Convert.ToString(key?.GetValue("UninstallString"))??"";
                         if(!UninstallCommandService.TryParse(command,out _,out _))continue;
+                        string icon=Convert.ToString(key?.GetValue("DisplayIcon"))??"";
+                        string location=Convert.ToString(key?.GetValue("InstallLocation")??key?.GetValue("InstallDir")??key?.GetValue("InstallPath"))??"";
+                        if(!Path.IsPathFullyQualified(location)||!Directory.Exists(location))
+                            location=InstallationPathResolver.Resolve(name,"",icon,command);
+                        if(!Path.IsPathFullyQualified(location)||!Directory.Exists(location))continue;
                         DirectRemovalService.ValidateRoot(location);
                         string id=ProductId(Path.Combine(location,"__Installer","installerdata.xml"));if(id.Length==0)continue;
                         result.Add(new(name,publisher,Convert.ToString(key?.GetValue("DisplayVersion"))??"",location,
-                            Convert.ToString(key?.GetValue("DisplayIcon"))??"",Uninstall:command,Source:"EA",Identifier:"ea:"+id,RequiresOfficialRemoval:true));
+                            icon,Uninstall:command,Source:"EA",Identifier:"ea:"+id,RequiresOfficialRemoval:true));
                     }
                     catch(Exception error)when(LauncherMetadataDiscovery.ReadFailure(error)||error is XmlException){}
                 }

@@ -25,12 +25,12 @@ Polar Uninstaller is a C# / WPF utility for 64-bit Windows 10 and 11. It removes
 
 Use **?** or **F1** outside a text field for shortcut help in File Browser and Duplicate Finder. **Ctrl+F** focuses search. With the results list focused, **Ctrl+A** selects all and **Ctrl+D** or **Esc** clears the selection. **Delete** moves selected items to the Recycle Bin, and **Shift+Delete** requests permanent deletion.
 
-### What's new in v1.0.154
+### What's new in v1.0.156
 
-- Dashboard restores the last completed scan, including its folder, results, totals, and time, even after restarting. An interrupted scan leaves the previous completed result available.
-- Double-click folders, including AppData, Local, LocalLow, and Roaming, to browse and measure them in Polar. Protected items cannot be deleted or recycled in the File Browser. For one selected item, Open Folder opens it in Windows File Explorer and Open File selects the file there.
-- The update alert matches the active theme's background and gradients and shows release notes only in the selected language.
-- Folder size calculations use a bounded background queue, and large Dashboard scans are read and saved without building an extra copy of the entire cache in memory.
+- Deep Uninstall now cleans verified leftovers automatically after a confirmed removal: exact Registry registrations and settings keys are backed up before deletion, and verified owned data and unchanged files are cleaned. Personal settings and data are preserved.
+- A broken uninstall registration whose uninstaller and installation payload are missing can now be cleaned after its exact Registry key is backed up. No file is deleted.
+- Leftover scanning now covers other local user profiles and other users' loaded Registry hives when accessible, and uninstall registrations are matched by their command path when InstallLocation is missing.
+- After upgrading, a one-time notice explains these removal improvements.
 
 See [GitHub Releases](https://github.com/Ayh-m1/Polar-Uninstaller/releases) for older versions.
 
@@ -41,7 +41,7 @@ Download the latest C# / WPF release from the [Releases page](https://github.com
 | File | How to run |
 | --- | --- |
 | `PolarUninstaller.exe` | Run the standalone portable executable directly. |
-| `PolarUninstaller-Setup-v1.0.154.exe` | Run Setup to install. |
+| `PolarUninstaller-Setup-v1.0.156.exe` | Run Setup to install. |
 
 The app includes the required runtime and asks for administrator permission, so Windows shows a User Account Control prompt. Releases are not code-signed yet, so Windows SmartScreen may warn you the first time you run a file. Verify your download first. Older Python releases are separate builds.
 
@@ -108,12 +108,12 @@ GitHub Actions builds and checks the Windows EXE and Setup, then uploads both wi
 
 تجد مساعدة الاختصارات في متصفح الملفات والبحث عن المكررات عبر زر **?** أو مفتاح ⁦F1⁩ خارج حقول النص. استخدم ⁦Ctrl+F⁩ للانتقال إلى البحث. عندما تكون قائمة النتائج نشطة، يحدد ⁦Ctrl+A⁩ الكل، ويلغي ⁦Ctrl+D⁩ أو ⁦Esc⁩ التحديد. ينقل ⁦Delete⁩ العناصر المحددة إلى السلة، ويطلب ⁦Shift+Delete⁩ حذفها نهائيًا.
 
-### ما الجديد في ⁦v1.0.154⁩
+### ما الجديد في ⁦v1.0.156⁩
 
-- تستعيد لوحة المعلومات آخر فحص مكتمل بمساره ونتائجه وإجمالياته ووقته حتى بعد إعادة التشغيل. وتبقى النتيجة السابقة متاحة عند انقطاع الفحص التالي.
-- انقر مرتين لتصفّح المجلدات وحساب أحجامها داخل ⁦Polar⁩، بما فيها ⁦AppData⁩ و⁦Local⁩ و⁦LocalLow⁩ و⁦Roaming⁩. يمنع متصفح الملفات حذف العناصر المحمية أو نقلها إلى السلة. عند تحديد عنصر واحد، يفتح زر «افتح المجلد» المجلد في مستكشف ⁦Windows⁩، ويعرض زر «افتح الملف» الملف محددًا هناك.
-- يطابق تنبيه التحديث لون خلفية المظهر المستخدم وتدرّجه، ويعرض ملاحظات الإصدار بلغة التطبيق فقط.
-- تُحسب أحجام المجلدات بعدد محدود من المهام في الخلفية، وتُقرأ نتائج الفحوص الكبيرة وتُحفظ دون إنشاء نسخة إضافية من ذاكرة التخزين المؤقت كاملةً.
+- تنظّف الإزالة العميقة الآن البقايا المتحقق منها تلقائيًا بعد تأكيد الإزالة: تُنسخ تسجيلات الريجستري ومفاتيح الإعدادات احتياطيًا قبل الحذف، وتُنظّف بيانات البرنامج والملفات غير المتغيّرة المتحقق منها. تُحفظ الإعدادات والبيانات الشخصية.
+- يمكن الآن تنظيف تسجيل إلغاء تثبيت معطل فُقد مزيله وملفات تثبيته بعد نسخ مفتاح الريجستري المطابق احتياطيًا. لا يُحذف أي ملف.
+- يشمل فحص البقايا الآن ملفات المستخدمين المحليين الآخرين وخزائن الريجستري المحمّلة لهم عند إمكانية الوصول، ويطابق تسجيلات إلغاء التثبيت عبر مسار الأمر عند غياب ⁦InstallLocation⁩.
+- بعد التحديث تظهر رسالة مرة واحدة تشرح تحسينات الإزالة هذه.
 
 راجع [إصدارات GitHub](https://github.com/Ayh-m1/Polar-Uninstaller/releases) للاطلاع على الإصدارات السابقة.
 
@@ -122,7 +122,7 @@ GitHub Actions builds and checks the Windows EXE and Setup, then uploads both wi
 نزّل أحدث إصدار ⁦C# / WPF⁩ من [صفحة الإصدارات](https://github.com/Ayh-m1/Polar-Uninstaller/releases):
 
 - ⁦`PolarUninstaller.exe`⁩ — ملف تنفيذي محمول ومستقل، شغّله مباشرة.
-- ⁦`PolarUninstaller-Setup-v1.0.154.exe`⁩ — شغّله لتثبيت البرنامج.
+- ⁦`PolarUninstaller-Setup-v1.0.156.exe`⁩ — شغّله لتثبيت البرنامج.
 
 يتضمن البرنامج بيئة التشغيل المطلوبة، ويطلب صلاحيات المسؤول، لذلك ستظهر نافذة التحكم بحساب المستخدم (⁦UAC⁩). الإصدارات غير موقّعة رقميًا بعد، فقد يعرض ⁦Windows SmartScreen⁩ تحذيرًا عند أول تشغيل، فتحقق من الملف قبل تشغيله. إصدارات ⁦Python⁩ القديمة منفصلة عن هذه النسخة.
 

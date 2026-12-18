@@ -105,7 +105,7 @@ public sealed class RemovalEngine
     }
 
     public async Task<RemovalPass> ExecuteAsync(RemovalPlan plan,IReadOnlyList<InstalledProgram> inventory,
-        IProgress<string>? progress,CancellationToken token,IReadOnlySet<string>? authorizedCleanup=null)
+        IProgress<string>? progress,CancellationToken token,IReadOnlySet<string>? authorizedCleanup=null,bool removalVerified=false)
     {
         var removedPaths=new List<string>();var failedPaths=new List<string>();var skippedPaths=new List<string>();
         var messages=new List<string>(plan.Notes);long bytes=0;int files=0,folders=0;
@@ -156,7 +156,7 @@ public sealed class RemovalEngine
         }
         // Use the ORIGINAL registry/shortcut capture, even after files and the
         // uninstall registration disappeared. Each remover revalidates its target.
-        var cleanup=await Task.Run(()=>scanner.CleanupAsync(plan.Snapshot,inventory,null,token,authorizedCleanup),token);
+        var cleanup=await Task.Run(()=>scanner.CleanupAsync(plan.Snapshot,inventory,null,token,authorizedCleanup,removalVerified),token);
         var remaining=await InspectAsync(plan,inventory,token);
         bool Retained(string path)
         {

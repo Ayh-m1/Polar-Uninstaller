@@ -15,11 +15,16 @@ public sealed record AppSettings(
     string? DuplicateSort = null,
     bool DuplicateSortAscending = false,
     bool SelectionTipDismissed = false,
-    bool ShowHiddenItems = false);
+    bool ShowHiddenItems = false,
+    string? LastSeenVersion = null);
 
 public sealed class SettingsService
 {
     public string? LoadError { get; private set; }
+    /// <summary>True when a settings file already existed before this load.
+    /// Distinguishes an upgrade from a fresh installation when a newer
+    /// setting (such as LastSeenVersion) is absent from the stored file.</summary>
+    public bool HasStoredSettings { get; private set; }
     private readonly string[] paths;
     private string? activePath;
     private volatile AppSettings? memory;private readonly object persistence=new();private long generation;private Task lastSave=Task.CompletedTask;
@@ -38,6 +43,7 @@ public sealed class SettingsService
     public AppSettings Load()
     {
         if(memory is {} cached)return cached;
+        HasStoredSettings = paths.SelectMany(p => new[] { p, p + ".bak" }).Any(File.Exists);
         foreach (var candidate in paths.SelectMany(p=>new[]{p,p+".bak"}))
         {
             try

@@ -7,69 +7,103 @@ public static class LauncherRouteService
 {
     // Used only for games identified by launcher metadata. Opening the launcher
     // never implies that an uninstall completed or authorizes leftover deletion.
-    public static string? Find(InstalledProgram game)
+    public static string? Find(InstalledProgram game) => Candidates(game).FirstOrDefault(File.Exists);
+
+    /// <summary>Ordered verified launcher executable candidates for a game's
+    /// official owned launcher. The list is read-only; Find returns the first
+    /// candidate that actually exists.</summary>
+    internal static IReadOnlyList<string> Candidates(InstalledProgram game)
     {
         string id = game.Identifier;
         var candidates = new List<string>();
-        if(LauncherRemovalCoordinator.Enabled&&id.StartsWith("ea:",StringComparison.OrdinalIgnoreCase))
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        void Add(string path)
         {
-            foreach(var baseFolder in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)})
+            if (!string.IsNullOrWhiteSpace(path)) candidates.Add(path);
+        }
+        if (LauncherRemovalCoordinator.Enabled && id.StartsWith("ea:", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var baseFolder in new[] { programFiles, programFilesX86 })
             {
-                candidates.Add(Path.Combine(baseFolder,"Electronic Arts","EA Desktop","EA Desktop","EADesktop.exe"));
-                candidates.Add(Path.Combine(baseFolder,"Origin","Origin.exe"));
+                Add(Path.Combine(baseFolder, "Electronic Arts", "EA Desktop", "EA Desktop", "EADesktop.exe"));
+                Add(Path.Combine(baseFolder, "Electronic Arts", "EA Desktop", "EADesktop.exe"));
+                Add(Path.Combine(baseFolder, "Origin", "Origin.exe"));
             }
-            foreach(var hive in new[]{RegistryHive.CurrentUser,RegistryHive.LocalMachine})
-            foreach(var view in new[]{RegistryView.Registry64,RegistryView.Registry32})
+            Add(Path.Combine(localAppData, "Electronic Arts", "EA Desktop", "EADesktop.exe"));
+            foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
                 try
                 {
-                    using var root=RegistryKey.OpenBaseKey(hive,view);
-                    foreach(string name in new[]{"EADesktop.exe","Origin.exe"})
+                    using var root = RegistryKey.OpenBaseKey(hive, view);
+                    using var app = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\EADesktop.exe");
+                    string path = Environment.ExpandEnvironmentVariables(Convert.ToString(app?.GetValue("")) ?? "").Trim('"');
+                    if (Path.IsPathFullyQualified(path)) candidates.Insert(0, path);
+                    foreach (var name in new[] { "EA app", "Origin" })
                     {
-                        using var key=root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\"+name);
-                        string path=Environment.ExpandEnvironmentVariables(Convert.ToString(key?.GetValue(""))??"").Trim('"');
-                        if(Path.IsPathFullyQualified(path))candidates.Insert(0,path);
+                        using var registered = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + name);
+                        string install = Convert.ToString(registered?.GetValue("InstallLocation")) ?? "";
+                        if (Path.IsPathFullyQualified(install))
+                        {
+                            Add(Path.Combine(install, "EA Desktop", "EADesktop.exe"));
+                            Add(Path.Combine(install, "EADesktop.exe"));
+                            Add(Path.Combine(install, "Origin.exe"));
+                        }
                     }
                 }
-                catch(Exception error)when(LauncherMetadataDiscovery.ReadFailure(error)){}
-            return candidates.FirstOrDefault(File.Exists);
+                catch (Exception error) when (LauncherMetadataDiscovery.ReadFailure(error)) { }
+            return candidates.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
         if (id.StartsWith("epic:", StringComparison.OrdinalIgnoreCase))
         {
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
+            // Newer EGL installs per-user under LocalAppData; older installs are machine-wide.
+            Add(Path.Combine(localAppData, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
+            Add(Path.Combine(localAppData, "Epic Games", "Launcher", "EpicGamesLauncher.exe"));
+            Add(Path.Combine(programFilesX86, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
+            Add(Path.Combine(programFiles, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
+            Add(Path.Combine(programFilesX86, "Epic Games", "Launcher", "EpicGamesLauncher.exe"));
+            Add(Path.Combine(programFiles, "Epic Games", "Launcher", "EpicGamesLauncher.exe"));
         }
         else if (id.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase))
         {
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Ubisoft", "Ubisoft Game Launcher", "UbisoftConnect.exe"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ubisoft", "Ubisoft Game Launcher", "UbisoftConnect.exe"));
+            Add(Path.Combine(programFilesX86, "Ubisoft", "Ubisoft Game Launcher", "UbisoftConnect.exe"));
+            Add(Path.Combine(programFiles, "Ubisoft", "Ubisoft Game Launcher", "UbisoftConnect.exe"));
+            Add(Path.Combine(programFilesX86, "Ubisoft", "Ubisoft Game Launcher", "upc.exe"));
+            Add(Path.Combine(programFiles, "Ubisoft", "Ubisoft Game Launcher", "upc.exe"));
+            Add(Path.Combine(programFilesX86, "Ubisoft", "Ubisoft Game Launcher", "Uplay.exe"));
         }
         else if (id.StartsWith("rockstar:", StringComparison.OrdinalIgnoreCase))
         {
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Rockstar Games", "Launcher", "Launcher.exe"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Rockstar Games", "Launcher", "Launcher.exe"));
+            Add(Path.Combine(programFiles, "Rockstar Games", "Launcher", "Launcher.exe"));
+            Add(Path.Combine(programFilesX86, "Rockstar Games", "Launcher", "Launcher.exe"));
+            Add(Path.Combine(localAppData, "Rockstar Games", "Launcher", "Launcher.exe"));
         }
         else if (id.StartsWith("battlenet:", StringComparison.OrdinalIgnoreCase))
         {
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Battle.net", "Battle.net Launcher.exe"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Battle.net", "Battle.net Launcher.exe"));
+            Add(Path.Combine(programFilesX86, "Battle.net", "Battle.net Launcher.exe"));
+            Add(Path.Combine(programFiles, "Battle.net", "Battle.net Launcher.exe"));
+            Add(Path.Combine(localAppData, "Battle.net", "Battle.net Launcher.exe"));
         }
         else if (id.StartsWith("riot:", StringComparison.OrdinalIgnoreCase))
         {
             // The verified Riot Client location wins over guessed paths.
             string? client = RiotGameService.FindClientExecutable();
             if (client != null) candidates.Add(client);
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Riot Games", "Riot Client", "RiotClientServices.exe"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Riot Games", "Riot Client", "RiotClientServices.exe"));
+            Add(Path.Combine(localAppData, "Riot Games", "Riot Client", "RiotClientServices.exe"));
+            Add(Path.Combine(programFilesX86, "Riot Games", "Riot Client", "RiotClientServices.exe"));
+            Add(Path.Combine(programFiles, "Riot Games", "Riot Client", "RiotClientServices.exe"));
             string? systemDrive = Path.GetPathRoot(Environment.SystemDirectory);
             if (!string.IsNullOrWhiteSpace(systemDrive))
-                candidates.Add(Path.Combine(systemDrive, "Riot Games", "Riot Client", "RiotClientServices.exe"));
+                Add(Path.Combine(systemDrive, "Riot Games", "Riot Client", "RiotClientServices.exe"));
         }
         else if (id.StartsWith("gog:", StringComparison.OrdinalIgnoreCase))
         {
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "GOG Galaxy", "GalaxyClient.exe"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GOG Galaxy", "GalaxyClient.exe"));
+            Add(Path.Combine(programFilesX86, "GOG Galaxy", "GalaxyClient.exe"));
+            Add(Path.Combine(programFiles, "GOG Galaxy", "GalaxyClient.exe"));
+            Add(Path.Combine(localAppData, "GOG Galaxy", "GalaxyClient.exe"));
         }
-        else return null;
+        else return Array.Empty<string>();
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
         {
@@ -78,18 +112,46 @@ public static class LauncherRouteService
                 using var root = RegistryKey.OpenBaseKey(hive, view);
                 string? appPath = id.StartsWith("epic:", StringComparison.OrdinalIgnoreCase) ? "EpicGamesLauncher.exe" :
                     id.StartsWith("battlenet:", StringComparison.OrdinalIgnoreCase) ? "Battle.net.exe" :
+                    id.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase) ? "UbisoftConnect.exe" :
+                    id.StartsWith("rockstar:", StringComparison.OrdinalIgnoreCase) ? "Launcher.exe" :
+                    id.StartsWith("riot:", StringComparison.OrdinalIgnoreCase) ? "RiotClientServices.exe" :
                     id.StartsWith("gog:", StringComparison.OrdinalIgnoreCase) ? "GalaxyClient.exe" : null;
                 if (appPath != null)
                 {
-                    using var registeredApp = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + appPath);
-                    string executable = Environment.ExpandEnvironmentVariables(Convert.ToString(registeredApp?.GetValue("")) ?? "").Trim('"');
-                    if (Path.IsPathFullyQualified(executable)) candidates.Insert(0, executable);
+                    foreach (var appName in appPath == "Battle.net.exe" ? new[] { appPath, "Battle.net Launcher.exe" } : new[] { appPath })
+                    {
+                        using var registeredApp = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + appName);
+                        string executable = Environment.ExpandEnvironmentVariables(Convert.ToString(registeredApp?.GetValue("")) ?? "").Trim('"');
+                        if (Path.IsPathFullyQualified(executable)) candidates.Insert(0, executable);
+                    }
                 }
                 if (id.StartsWith("battlenet:", StringComparison.OrdinalIgnoreCase))
                 {
                     using var battleNet = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Battle.net");
                     string install = Convert.ToString(battleNet?.GetValue("InstallLocation")) ?? "";
                     if (Path.IsPathFullyQualified(install)) candidates.Insert(0, Path.Combine(install, "Battle.net Launcher.exe"));
+                }
+                if (id.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var uplay = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uplay");
+                    string install = Convert.ToString(uplay?.GetValue("InstallLocation")) ?? "";
+                    if (Path.IsPathFullyQualified(install))
+                    {
+                        foreach (var name in new[] { "UbisoftConnect.exe", "upc.exe", "Uplay.exe" })
+                            candidates.Insert(0, Path.Combine(install, name));
+                    }
+                }
+                if (id.StartsWith("rockstar:", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var rockstar = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Rockstar Games Launcher");
+                    string install = Convert.ToString(rockstar?.GetValue("InstallLocation")) ?? "";
+                    if (Path.IsPathFullyQualified(install)) candidates.Insert(0, Path.Combine(install, "Launcher.exe"));
+                }
+                if (id.StartsWith("gog:", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var gog = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GOG GALAXY");
+                    string install = Convert.ToString(gog?.GetValue("InstallLocation")) ?? "";
+                    if (Path.IsPathFullyQualified(install)) candidates.Insert(0, Path.Combine(install, "GalaxyClient.exe"));
                 }
                 string keyName = id.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase) ? @"SOFTWARE\Ubisoft\Launcher" :
                     id.StartsWith("rockstar:", StringComparison.OrdinalIgnoreCase) ? @"SOFTWARE\Rockstar Games\Launcher" :
@@ -108,6 +170,6 @@ public static class LauncherRouteService
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         }
-        return candidates.FirstOrDefault(File.Exists);
+        return candidates.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 }

@@ -197,6 +197,10 @@ public sealed class LeftoverService
 
         if (!string.Equals(title, program.Name, StringComparison.OrdinalIgnoreCase)) return false;
         if (program.Location.Length > 0 && location.Length > 0) return EqualPath(location, program.Location);
+        // Some registrations omit InstallLocation but their command still points
+        // inside the verified application folder; that is exact path evidence.
+        if (program.Location.Length > 0 && location.Length == 0 &&
+            CommandReferences(normalizedCommand, program.Location)) return true;
         if (program.Uninstall.Length > 0 &&
             string.Equals(normalizedCommand.Trim(), program.Uninstall.Trim(), StringComparison.OrdinalIgnoreCase))
         {
@@ -219,5 +223,18 @@ public sealed class LeftoverService
             ? match.Groups[1].Value
             : match.Groups[2].Value;
         return value.Trim().Trim('"');
+    }
+
+    /// <summary>True when the registered command's executable or an argument
+    /// lives inside the exact application folder.</summary>
+    private static bool CommandReferences(string command, string location)
+    {
+        string root = InventoryMerger.NormalizePath(location);
+        if (root.Length == 0 || string.IsNullOrWhiteSpace(command)) return false;
+        string executable = InstallationPathResolver.Executable(command);
+        string file = InventoryMerger.NormalizePath(executable);
+        if (file.Length > 0 && (file.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+            file.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))) return true;
+        return command.Contains(root + "\\", StringComparison.OrdinalIgnoreCase);
     }
 }

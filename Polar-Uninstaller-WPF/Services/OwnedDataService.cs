@@ -1,37 +1,228 @@
 using System.Diagnostics;
 using System.IO;
+using Microsoft.Win32;
+
 namespace PolarUninstallerWpf.Services;
-public sealed record OwnedDataFolder(string Path,long Bytes,int Skipped);
+
+public sealed record OwnedDataFolder(string Path, long Bytes, int Skipped, string Evidence = "");
+
 public static class OwnedDataService
 {
-    // A similar folder name alone is never sufficient evidence of ownership.
-    // Require matching product AND company metadata on an executable inside it.
-    public static Task<IReadOnlyList<OwnedDataFolder>> ScanAsync(InstalledProgram program,CancellationToken token)=>Task.Run<IReadOnlyList<OwnedDataFolder>>(async()=>
+    private const int MaxEvidenceDirectories = 32;
+    private const int MaxEvidenceFiles = 64;
+
+    public static Task<IReadOnlyList<OwnedDataFolder>> ScanAsync(InstalledProgram program, CancellationToken token) =>
+        ScanAsync(program, DefaultRoots(), token);
+
+    /// <summary>
+    /// Locates application-owned data folders using product and publisher
+    /// evidence. A similar folder name alone is never sufficient: either an
+    /// executable/DLL inside carries matching product and publisher metadata,
+    /// or the folder is the verified publisher\product pair below a data root.
+    /// </summary>
+    public static Task<IReadOnlyList<OwnedDataFolder>> ScanAsync(InstalledProgram program,
+        IEnumerable<string> roots, CancellationToken token) => Task.Run<IReadOnlyList<OwnedDataFolder>>(async () =>
     {
-        var results=new List<OwnedDataFolder>();string product=InstallationPathResolver.NormalizeProduct(program.Name);
-        if(product.Length<3||string.IsNullOrWhiteSpace(program.Publisher))return results;
-        foreach(var folder in new[]{Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolder.ApplicationData,Environment.SpecialFolder.CommonApplicationData})
+        token.ThrowIfCancellationRequested();
+        var results = new List<OwnedDataFolder>();
+        string product = InstallationPathResolver.NormalizeProduct(program.Name);
+        string publisherText = program.Publisher?.Trim() ?? "";
+        string publisher = InstallationPathResolver.NormalizeProduct(publisherText);
+        if (product.Length < 3 || publisher.Length < 3) return results;
+
+        string installation = InventoryMerger.NormalizePath(program.Location);
+        var candidates = new List<(string Path, bool PublisherProductIdentity)>();
+        foreach (string root in roots.Where(path => !string.IsNullOrWhiteSpace(path))
+                     .Select(path => Path.GetFullPath(path)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            token.ThrowIfCancellationRequested();string root=Environment.GetFolderPath(folder);
-            try
+            token.ThrowIfCancellationRequested();
+            if (!Directory.Exists(root) || IsReparsePoint(root)) continue;
+            foreach (string directory in SafeDirectories(root))
             {
-                foreach(var path in Directory.EnumerateDirectories(root))
+                token.ThrowIfCancellationRequested();
+                string name = Path.GetFileName(directory);
+                string normalized = InstallationPathResolver.NormalizeProduct(name);
+                if (normalized == product)
+                    candidates.Add((directory, false));
+                if (normalized != publisher) continue;
+                foreach (string child in SafeDirectories(directory))
                 {
                     token.ThrowIfCancellationRequested();
-                    if(InstallationPathResolver.NormalizeProduct(System.IO.Path.GetFileName(path))!=product||LeftoverService.EqualPath(path,program.Location))continue;
-                    if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)continue;
-                    bool owned=false;
-                    foreach(var exe in Directory.EnumerateFiles(path,"*.exe").Take(32))
-                    {
-                        if((File.GetAttributes(exe)&FileAttributes.ReparsePoint)!=0)continue;
-                        var version=FileVersionInfo.GetVersionInfo(exe);
-                        if(InstallationPathResolver.NormalizeProduct(version.ProductName??"")==product&&string.Equals(version.CompanyName?.Trim(),program.Publisher.Trim(),StringComparison.OrdinalIgnoreCase)){owned=true;break;}
-                    }
-                    if(owned){var size=await new BrowserOperationsService().SizeAsync(path,token);results.Add(new(path,size.Bytes,size.Skipped));}
+                    if (InstallationPathResolver.NormalizeProduct(Path.GetFileName(child)) == product &&
+                        !IsReparsePoint(child))
+                        candidates.Add((child, true));
                 }
             }
-            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException){ }
         }
-        return results;
-    },token);
+
+        foreach (var candidate in candidates
+                     .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+                     .Select(group => (Path: group.Key, PublisherProductIdentity: group.Any(item => item.PublisherProductIdentity))))
+        {
+            token.ThrowIfCancellationRequested();
+            string path = candidate.Path;
+            if (!Directory.Exists(path) || IsReparsePoint(path)) continue;
+            if (installation.Length > 0 && (Within(path, installation) || Within(installation, path))) continue;
+            if (RiotGameService.IsSharedPath(path)) continue;
+            var evidence = OwnershipEvidence(path, product, publisherText, candidate.PublisherProductIdentity, token);
+            if (evidence == null) continue;
+            long bytes = 0;
+            int skipped = 0;
+            try
+            {
+                var size = await new BrowserOperationsService().SizeAsync(path, token);
+                bytes = size.Bytes;
+                skipped = size.Skipped;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { }
+            results.Add(new(path, bytes, skipped, evidence));
+        }
+        return results.OrderBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+    }, token);
+
+    private static IReadOnlyList<string> DefaultRoots()
+    {
+        var roots = new List<string>();
+        foreach (var folder in new[]
+                 {
+                     Environment.SpecialFolder.LocalApplicationData,
+                     Environment.SpecialFolder.ApplicationData,
+                     Environment.SpecialFolder.CommonApplicationData
+                 })
+        {
+            string path = Environment.GetFolderPath(folder);
+            if (path.Length > 0) roots.Add(path);
+        }
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (profile.Length > 0)
+        {
+            string localLow = Path.Combine(profile, "AppData", "LocalLow");
+            if (Directory.Exists(localLow)) roots.Add(localLow);
+        }
+        // Every local profile can hold installation data for a per-user install.
+        // Ownership evidence is still required before anything is offered.
+        roots.AddRange(ProfileDataRoots(AllUserProfiles()));
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>AppData roots of the given user profiles that actually exist.</summary>
+    internal static IEnumerable<string> ProfileDataRoots(IEnumerable<string> profiles)
+    {
+        foreach (string raw in profiles)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string profile;
+            try { profile = Path.GetFullPath(raw); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+            if (!Directory.Exists(profile)) continue;
+            foreach (string relative in new[] { @"AppData\Local", @"AppData\Roaming", @"AppData\LocalLow" })
+            {
+                string path = Path.Combine(profile, relative);
+                if (Directory.Exists(path)) yield return path;
+            }
+        }
+    }
+
+    /// <summary>Local user profile folders registered in Windows, excluding the
+    /// current profile (already covered) and non-profile system entries.</summary>
+    private static IEnumerable<string> AllUserProfiles()
+    {
+        string current = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var profiles = new List<string>();
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+            if (key != null)
+                foreach (string sid in key.GetSubKeyNames())
+                {
+                    using var entry = key.OpenSubKey(sid);
+                    string path = Environment.ExpandEnvironmentVariables(Convert.ToString(entry?.GetValue("ProfileImagePath")) ?? "");
+                    if (path.Length == 0 || !Directory.Exists(path)) continue;
+                    if (current.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(path),
+                            Path.TrimEndingDirectorySeparator(current), StringComparison.OrdinalIgnoreCase)) continue;
+                    profiles.Add(path);
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException) { }
+        return profiles;
+    }
+
+    private static IEnumerable<string> SafeDirectories(string root)
+    {
+        string[] directories;
+        try { directories = Directory.GetDirectories(root); }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return Array.Empty<string>(); }
+        return directories;
+    }
+
+    private static string? OwnershipEvidence(string path, string product, string publisher,
+        bool publisherProductIdentity, CancellationToken token)
+    {
+        bool metadataSeen = false;
+        bool publisherConflict = false;
+        var pending = new Stack<(string Path, int Depth)>();
+        pending.Push((path, 0));
+        int directories = 0, files = 0;
+        while (pending.TryPop(out var current))
+        {
+            token.ThrowIfCancellationRequested();
+            if (++directories > MaxEvidenceDirectories) break;
+            IEnumerable<string> entries;
+            try { entries = Directory.EnumerateFileSystemEntries(current.Path); }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { continue; }
+            foreach (string entry in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                if (files >= MaxEvidenceFiles) break;
+                try
+                {
+                    var attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    if ((attributes & FileAttributes.Directory) != 0)
+                    {
+                        if (current.Depth < 2) pending.Push((entry, current.Depth + 1));
+                        continue;
+                    }
+                    string extension = Path.GetExtension(entry);
+                    if (!extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
+                        !extension.Equals(".dll", StringComparison.OrdinalIgnoreCase)) continue;
+                    files++;
+                    var version = FileVersionInfo.GetVersionInfo(entry);
+                    string? company = version.CompanyName?.Trim();
+                    string productName = InstallationPathResolver.NormalizeProduct(version.ProductName ?? "");
+                    if (productName.Length == 0 && string.IsNullOrWhiteSpace(company)) continue;
+                    metadataSeen = true;
+                    bool productMatch = productName == product;
+                    bool publisherMatch = string.Equals(company, publisher, StringComparison.OrdinalIgnoreCase);
+                    if (productMatch && publisherMatch)
+                        return "Executable product and publisher metadata match the verified application";
+                    if (productMatch && !publisherMatch) publisherConflict = true;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is FormatException) { }
+            }
+        }
+        if (publisherProductIdentity && (!metadataSeen || !publisherConflict))
+            return "Verified publisher and product folder names match the application identity";
+        return null;
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return true; }
+    }
+
+    private static bool Within(string child, string parent)
+    {
+        try
+        {
+            string full = Path.GetFullPath(child).TrimEnd('\\');
+            string root = Path.GetFullPath(parent).TrimEnd('\\');
+            return full.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+                   full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return true; }
+    }
 }

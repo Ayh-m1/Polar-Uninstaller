@@ -78,6 +78,55 @@ public static class RegistryCleanupService
                                    InstallationPathResolver.NormalizeProduct(other.Name) == product))
             return results;
 
+        void ScanSoftware(RegistryKey software, RegistryHive hive, RegistryView view, string prefix)
+        {
+            int vendors = 0, products = 0, valueChecks = 0;
+
+            // Direct children such as HKCU\Software\<Product> are only
+            // eligible when a value references the verified installation.
+            foreach (string name in SafeNames(software))
+            {
+                if (++vendors > MaxVendors) break;
+                if (ProtectedRoots.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                if (IsProtectedName(name)) continue;
+                if (InstallationPathResolver.NormalizeProduct(name) != product) continue;
+                using var key = SafeOpen(software, name);
+                if (key == null) continue;
+                if (!ValuesReference(key, location, executables, 0, ref valueChecks)) continue;
+                Add(results, hive, view, prefix + "Software\\" + name, "Settings",
+                    "Registry values reference the verified installation path");
+            }
+
+            vendors = 0;
+            // Vendor\Product keys are eligible with publisher/product identity
+            // or with a value that references the verified installation.
+            foreach (string vendorName in SafeNames(software))
+            {
+                if (++vendors > MaxVendors) break;
+                if (ProtectedRoots.Contains(vendorName, StringComparer.OrdinalIgnoreCase)) continue;
+                if (IsProtectedName(vendorName)) continue;
+                using var vendor = SafeOpen(software, vendorName);
+                if (vendor == null) continue;
+                string vendorProduct = InstallationPathResolver.NormalizeProduct(vendorName);
+                foreach (string productName in SafeNames(vendor))
+                {
+                    if (++products > MaxProducts) break;
+                    if (ProtectedRoots.Contains(productName, StringComparer.OrdinalIgnoreCase)) continue;
+                    if (IsProtectedName(productName) || IsProtectedName(vendorName)) continue;
+                    if (InstallationPathResolver.NormalizeProduct(productName) != product) continue;
+                    using var key = SafeOpen(vendor, productName);
+                    if (key == null) continue;
+                    bool publisherEvidence = publisher.Length >= 3 && vendorProduct == publisher;
+                    bool valueEvidence = ValuesReference(key, location, executables, 0, ref valueChecks);
+                    if (!publisherEvidence && !valueEvidence) continue;
+                    Add(results, hive, view, prefix + "Software\\" + vendorName + "\\" + productName, "Settings",
+                        publisherEvidence
+                            ? "Publisher and product key identity match the verified application"
+                            : "Registry values reference the verified installation path");
+                }
+            }
+        }
+
         foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
@@ -85,59 +134,36 @@ public static class RegistryCleanupService
             {
                 using var baseKey = RegistryKey.OpenBaseKey(hive, view);
                 using var software = baseKey.OpenSubKey("Software");
-                if (software == null) continue;
-
-                int vendors = 0, products = 0, valueChecks = 0;
-
-                // Direct children such as HKCU\Software\<Product> are only
-                // eligible when a value references the verified installation.
-                foreach (string name in SafeNames(software))
-                {
-                    if (++vendors > MaxVendors) break;
-                    if (ProtectedRoots.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-                    if (IsProtectedName(name)) continue;
-                    if (InstallationPathResolver.NormalizeProduct(name) != product) continue;
-                    using var key = SafeOpen(software, name);
-                    if (key == null) continue;
-                    if (!ValuesReference(key, location, executables, 0, ref valueChecks)) continue;
-                    Add(results, hive, view, "Software\\" + name, "Settings",
-                        "Registry values reference the verified installation path");
-                }
-
-                vendors = 0;
-                // Vendor\Product keys are eligible with publisher/product identity
-                // or with a value that references the verified installation.
-                foreach (string vendorName in SafeNames(software))
-                {
-                    if (++vendors > MaxVendors) break;
-                    if (ProtectedRoots.Contains(vendorName, StringComparer.OrdinalIgnoreCase)) continue;
-                    if (IsProtectedName(vendorName)) continue;
-                    using var vendor = SafeOpen(software, vendorName);
-                    if (vendor == null) continue;
-                    string vendorProduct = InstallationPathResolver.NormalizeProduct(vendorName);
-                    foreach (string productName in SafeNames(vendor))
-                    {
-                        if (++products > MaxProducts) break;
-                        if (ProtectedRoots.Contains(productName, StringComparer.OrdinalIgnoreCase)) continue;
-                        if (IsProtectedName(productName) || IsProtectedName(vendorName)) continue;
-                        if (InstallationPathResolver.NormalizeProduct(productName) != product) continue;
-                        using var key = SafeOpen(vendor, productName);
-                        if (key == null) continue;
-                        bool publisherEvidence = publisher.Length >= 3 && vendorProduct == publisher;
-                        bool valueEvidence = ValuesReference(key, location, executables, 0, ref valueChecks);
-                        if (!publisherEvidence && !valueEvidence) continue;
-                        Add(results, hive, view, "Software\\" + vendorName + "\\" + productName, "Settings",
-                            publisherEvidence
-                                ? "Publisher and product key identity match the verified application"
-                                : "Registry values reference the verified installation path");
-                    }
-                }
+                if (software != null) ScanSoftware(software, hive, view, "");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                 System.Security.SecurityException or ArgumentException)
             {
                 // An unreadable view is skipped; it is never treated as removed.
             }
+        }
+
+        // Other signed-in users' loaded hives are scanned read-only for the same
+        // exact product/publisher evidence. Unloaded profiles need no hive load:
+        // their AppData is covered by OwnedDataService. Removal of another
+        // user's key still needs permission and always writes a backup.
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var users = RegistryKey.OpenBaseKey(RegistryHive.Users, view);
+                string currentSid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "";
+                foreach (string sid in SafeNames(users))
+                {
+                    if (!sid.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) ||
+                        sid.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase) ||
+                        sid.Equals(currentSid, StringComparison.OrdinalIgnoreCase)) continue;
+                    using var software = SafeOpen(users, sid + "\\Software");
+                    if (software != null) ScanSoftware(software, RegistryHive.Users, view, sid + "\\");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                System.Security.SecurityException or ArgumentException) { }
         }
 
         return results
@@ -162,6 +188,11 @@ public static class RegistryCleanupService
             return true;
         }
     }
+
+    /// <summary>True when the key still exists with the exact captured subtree content.</summary>
+    public static bool MatchesSnapshot(RegistryCleanupTarget target) =>
+        target.Fingerprint.Length > 0 &&
+        Fingerprint(target.Hive, target.View, target.Path).Equals(target.Fingerprint, StringComparison.Ordinal);
 
     /// <summary>
     /// Backs up and deletes each target, then verifies the deletion. Protected
@@ -202,7 +233,12 @@ public static class RegistryCleanupService
                     throw new IOException("Registry ownership snapshot is missing or has changed.");
                 Directory.CreateDirectory(backup);
                 string file = Path.Combine(backup, Guid.NewGuid().ToString("N") + ".reg");
-                string hive = target.Hive == RegistryHive.CurrentUser ? "HKCU" : "HKLM";
+                string hive = target.Hive switch
+                {
+                    RegistryHive.CurrentUser => "HKCU",
+                    RegistryHive.Users => "HKU",
+                    _ => "HKLM"
+                };
                 var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "reg.exe"))
                 {
                     UseShellExecute = false,
@@ -258,6 +294,12 @@ public static class RegistryCleanupService
     {
         if (string.IsNullOrWhiteSpace(path)) return true;
         string normalized = path.Replace('/', '\\').Trim('\\');
+        // A loaded user hive is addressed as <SID>\Software\...; judge it by the
+        // same shared-key rules as HKCU rather than by the SID prefix.
+        var sidPrefix = System.Text.RegularExpressions.Regex.Match(normalized,
+            @"^S-\d+-\d+(?:-\d+)+\\Software\\(.*)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (sidPrefix.Success) normalized = "Software\\" + sidPrefix.Groups[1].Value;
         if (normalized.StartsWith("Software\\", StringComparison.OrdinalIgnoreCase))
         {
             string rest = normalized["Software\\".Length..];

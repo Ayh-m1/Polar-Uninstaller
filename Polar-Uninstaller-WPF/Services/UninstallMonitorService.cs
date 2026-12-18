@@ -112,19 +112,15 @@ public static class UninstallMonitorService
             if (id.StartsWith("epic:", StringComparison.OrdinalIgnoreCase))
                 return WithCapturedEvidence(ProbeEpic(program, id["epic:".Length..], executable));
             if (id.StartsWith("ubisoft:", StringComparison.OrdinalIgnoreCase))
-                return WithCapturedEvidence(ProbeUbisoft(program, id["ubisoft:".Length..], executable));
+                return WithCapturedEvidence(ProbeUbisoft(program, id["ubisoft:".Length..], snapshot, executable));
             if (id.StartsWith("rockstar:", StringComparison.OrdinalIgnoreCase))
-                return WithCapturedEvidence(ProbeRockstar(program, id["rockstar:".Length..], executable));
+                return WithCapturedEvidence(ProbeRockstar(program, id["rockstar:".Length..], snapshot, executable));
             if (id.StartsWith("riot:", StringComparison.OrdinalIgnoreCase))
                 return WithCapturedEvidence(ProbeRiot(program, snapshot, executable));
             if (id.StartsWith("battlenet:", StringComparison.OrdinalIgnoreCase))
-            {
-                bool record = LauncherMetadataDiscovery.BattleNet(CancellationToken.None, false).Any(x =>
-                    x.Identifier.Equals(id, StringComparison.OrdinalIgnoreCase) || LeftoverService.EqualPath(x.Location, program.Location));
-                if (record) return new(false, true, FolderHasFiles(program.Location), "Battle.net Agent still records this installed product.", executable);
-            }
-            if (id.StartsWith("gog:", StringComparison.OrdinalIgnoreCase) && RegistryKeyExists(@"SOFTWARE\GOG.com\Games\" + id[4..]))
-                return new(false, true, FolderHasFiles(program.Location), "GOG still records this installation.", executable);
+                return WithCapturedEvidence(ProbeBattleNet(program, id["battlenet:".Length..], snapshot, executable));
+            if (id.StartsWith("gog:", StringComparison.OrdinalIgnoreCase))
+                return WithCapturedEvidence(ProbeGog(program, id["gog:".Length..], snapshot, executable));
             return ProbeRegistered(program, snapshot, executable);
         }
         catch (Exception ex) when (LauncherMetadataDiscovery.ReadFailure(ex))
@@ -263,10 +259,11 @@ public static class UninstallMonitorService
         return roots;
     }
 
-    private static RemovalProbe ProbeEpic(InstalledProgram program, string catalogId, bool executable)
+    internal static RemovalProbe ProbeEpic(InstalledProgram program, string catalogId, bool executable,
+        IEnumerable<string>? manifests = null, IEnumerable<string>? indexes = null, IEnumerable<string>? eglLogs = null)
     {
         bool record = EpicEoshStore.HasInstallation(program);
-            foreach (string file in LauncherMetadataDiscovery.EpicManifestFiles())
+            foreach (string file in manifests ?? LauncherMetadataDiscovery.EpicManifestFiles())
             {
                 string raw = "";
                 try
@@ -286,35 +283,65 @@ public static class UninstallMonitorService
                     if (catalogId.Length > 0 && raw.Contains(catalogId, StringComparison.OrdinalIgnoreCase)) { record = true; break; }
                 }
             }
-        foreach (string file in LauncherMetadataDiscovery.EpicIndexFiles().Where(File.Exists))
+        foreach (string file in (indexes ?? LauncherMetadataDiscovery.EpicIndexFiles()).Where(File.Exists))
         {
             using var index = JsonDocument.Parse(File.ReadAllText(file));
             if (index.RootElement.TryGetProperty("InstallationList", out var entries) && entries.ValueKind == JsonValueKind.Array)
                 foreach (var entry in entries.EnumerateArray())
                     if (LeftoverService.EqualPath(LauncherMetadataDiscovery.Text(entry, "InstallLocation"), program.Location)) record = true;
         }
+        if (!record) record = LauncherMetadataDiscovery.EpicInstallationPresent(catalogId, program.Location, eglLogs);
         bool folder = FolderHasFiles(program.Location);
         if (record) return new(false, true, folder, "Epic Games still records this installation.", executable);
         if (folder) return new(false, false, true, "Epic manifest removed; the game folder still exists.", executable);
         return new(true, false, false, "Epic manifest and installation folder are gone.", false);
     }
 
-    private static RemovalProbe ProbeUbisoft(InstalledProgram program, string id, bool executable)
+    internal static RemovalProbe ProbeUbisoft(InstalledProgram program, string id, UninstallSnapshot? snapshot, bool executable)
     {
-        bool record = RegistryKeyExists(@"SOFTWARE\Ubisoft\Launcher\Installs\" + id);
+        bool record = RegistryKeyExists(@"SOFTWARE\Ubisoft\Launcher\Installs\" + id) || RegistrationPresent(program, snapshot);
         bool folder = FolderHasFiles(program.Location);
         if (record) return new(false, true, folder, "Ubisoft Connect still records this installation.", executable);
         if (folder) return new(false, false, true, "Ubisoft registration removed; the game folder still exists.", executable);
+        if (executable) return new(false, false, false, "A captured Ubisoft game executable is still present.", true);
         return new(true, false, false, "Ubisoft registration and installation folder are gone.", false);
     }
 
-    private static RemovalProbe ProbeRockstar(InstalledProgram program, string name, bool executable)
+    internal static RemovalProbe ProbeRockstar(InstalledProgram program, string name, UninstallSnapshot? snapshot, bool executable)
     {
-        bool record = RegistryKeyExists(@"SOFTWARE\Rockstar Games\" + name);
+        bool record = RegistryKeyExists(@"SOFTWARE\Rockstar Games\" + name) || RegistrationPresent(program, snapshot);
         bool folder = FolderHasFiles(program.Location);
         if (record) return new(false, true, folder, "Rockstar Games Launcher still records this installation.", executable);
         if (folder) return new(false, false, true, "Rockstar registration removed; the game folder still exists.", executable);
+        if (executable) return new(false, false, false, "A captured Rockstar game executable is still present.", true);
         return new(true, false, false, "Rockstar registration and installation folder are gone.", false);
+    }
+
+    internal static RemovalProbe ProbeBattleNet(InstalledProgram program, string uid, UninstallSnapshot? snapshot,
+        bool executable, string? database = null)
+    {
+        bool record;
+        try { record = LauncherMetadataDiscovery.BattleNetPresent(uid, program.Location, database); }
+        catch (Exception ex) when (LauncherMetadataDiscovery.ReadFailure(ex))
+        {
+            return new(false, true, true, "The Battle.net Agent database could not be read; removal cannot be confirmed.", executable);
+        }
+        if (!record) record = RegistrationPresent(program, snapshot);
+        bool folder = FolderHasFiles(program.Location);
+        if (record) return new(false, true, folder, "Battle.net Agent or an uninstall registration still records this installation.", executable);
+        if (folder) return new(false, false, true, "Battle.net registration removed; the game folder still exists.", executable);
+        if (executable) return new(false, false, false, "A captured Battle.net game executable is still present.", true);
+        return new(true, false, false, "Battle.net records and installation folder are gone.", false);
+    }
+
+    internal static RemovalProbe ProbeGog(InstalledProgram program, string id, UninstallSnapshot? snapshot, bool executable)
+    {
+        bool record = RegistryKeyExists(@"SOFTWARE\GOG.com\Games\" + id) || RegistrationPresent(program, snapshot);
+        bool folder = FolderHasFiles(program.Location);
+        if (record) return new(false, true, folder, "GOG still records this installation.", executable);
+        if (folder) return new(false, false, true, "GOG registration removed; the game folder still exists.", executable);
+        if (executable) return new(false, false, false, "A captured GOG game executable is still present.", true);
+        return new(true, false, false, "GOG registration and installation folder are gone.", false);
     }
 
     private static RemovalProbe ProbeRiot(InstalledProgram program, UninstallSnapshot? snapshot, bool executable)

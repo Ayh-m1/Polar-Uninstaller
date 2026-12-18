@@ -54,7 +54,10 @@ internal static class EpicDirectChecks
             }
             else
             {
-                string? item=Directory.EnumerateFiles(@"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests","*.item").FirstOrDefault(path=>{using var doc=JsonDocument.Parse(File.ReadAllBytes(path));return doc.RootElement.GetProperty("AppName").GetString()=="bf363d9625a5406f904d925f3e613327";});
+                const string legacyManifests = @"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests";
+                string? item = Directory.Exists(legacyManifests)
+                    ? Directory.EnumerateFiles(legacyManifests, "*.item").FirstOrDefault(path => { using var doc = JsonDocument.Parse(File.ReadAllBytes(path)); return doc.RootElement.GetProperty("AppName").GetString() == "bf363d9625a5406f904d925f3e613327"; })
+                    : null;
                 if(item!=null)
                 {
                     var service=new EpicGameRemovalService(()=>new[]{item},()=>new[]{@"C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat"},()=>false,@"C:\Users\qmc\AppData\Local\PolarUninstallerWPF-Development\GameRemovalBackups\Epic");
