@@ -190,6 +190,7 @@ internal static partial class Parts146Checks
         LiveCounterClamp158Checks();
         LiveInitialAndRunning158Checks();
         LiveCleanCompleted158Checks();
+        LiveArabicCoverage158Checks();
         LiveFailed158Checks();
         LiveCancelledBatch158Checks();
         LiveCancelAndMotion158Checks();
@@ -279,7 +280,7 @@ internal static partial class Parts146Checks
 
         Check(live.LedgerCards.Count == 2 && LiveFind<Border>(frame, "OpLedgerRemoved") is not null &&
               LiveFind<Border>(frame, "OpLedgerPreserved") is not null &&
-              LiveFind<Border>(frame, "OpLedgerNotChecked") is null && live.PermanentNoticeRow is null &&
+              LiveFind<Border>(frame, "OpLedgerNotChecked") is null && live.CoverageSection is null &&
               live.LedgerCards.All(card => card.CornerRadius == UiRadii.CardRadius) &&
               LiveDescendants<Border>(live.LedgerCards[0]).Count(box => box.CornerRadius == UiRadii.RowRadius && box.Width != 40) == 2 &&
               LiveDescendants<Border>(live.LedgerCards[1]).Count(box => box.CornerRadius == UiRadii.RowRadius && box.Width != 40) == 3,
@@ -482,8 +483,8 @@ internal static partial class Parts146Checks
               view.Tone == OperationTone.Warning && view.StatusLabel == "Completed with notes" &&
               view.Ledger.Removed && view.Ledger.RemovedTone == OperationTone.Success &&
               view.DoneStages == 3 && view.TotalStages == 4 && LivePlain(view.Ledger.RemovedStat1Value) == "3/4" &&
-              view.Ledger.NotExecutedCount == 3 && view.Ledger.ShowNotCheckedCard && !view.Ledger.ShowPermanentRow,
-            $"Completed-with-notes run is warning-toned, shows 3/4 completed stages and keeps the Not-checked card because non-permanent checks failed (status={view.Status}, tone={view.Tone}, done={view.DoneStages}/{view.TotalStages}, stat={view.Ledger.RemovedStat1Value}, notExec={view.Ledger.NotExecutedCount}, card={view.Ledger.ShowNotCheckedCard}, permanent={view.Ledger.ShowPermanentRow}, removed={view.Ledger.Removed})");
+              view.Ledger.NotExecutedCount == 2 && view.Ledger.ShowNotCheckedCard && view.Ledger.ShowCoverage,
+            $"Completed-with-notes run is warning-toned, shows 3/4 completed stages and keeps the Not-checked card for genuinely incomplete required checks while unsupported checks stay in coverage (status={view.Status}, tone={view.Tone}, done={view.DoneStages}/{view.TotalStages}, stat={view.Ledger.RemovedStat1Value}, notExec={view.Ledger.NotExecutedCount}, card={view.Ledger.ShowNotCheckedCard}, coverage={view.Ledger.ShowCoverage}, removed={view.Ledger.Removed})");
         Check(LiveDescendants<TextBlock>(frame).Count(block => block.Text == view.Headline) == 1 &&
               LiveFind<TextBlock>(frame, "OpTimelineTitle")!.Text == "What did the program do?" &&
               LiveFind<TextBlock>(frame, "OpStageBarTitle")!.Text == "3 of 4 stages completed" &&
@@ -492,11 +493,11 @@ internal static partial class Parts146Checks
 
         var chipTexts = view.Chips.Select(chip => chip.Text).ToArray();
         Check(chipTexts.Contains("No errors") && chipTexts.Contains("2 warnings") &&
-              chipTexts.Contains("3 checks not run") &&
+              chipTexts.Contains("2 required checks did not finish") &&
               view.Chips.Any(chip => chip.Text == "No errors" && chip.Tone == OperationTone.Success && chip.Icon == "check") &&
               view.Chips.Any(chip => chip.Text == "2 warnings" && chip.Tone == OperationTone.Warning && chip.Icon == "alert") &&
-              view.Chips.Any(chip => chip.Text == "3 checks not run" && chip.Tone == OperationTone.Warning),
-            "Hero chips report No errors, the real warning count and the number of checks that were not run, each with an icon and tone");
+              view.Chips.Any(chip => chip.Text == "2 required checks did not finish" && chip.Tone == OperationTone.Warning && chip.Icon == "alert"),
+            "Hero chips report No errors, the real warning count and only the genuinely incomplete required checks, each with an icon and tone");
         var chipBorders = live.HeroChipElements.ToArray();
         Check(chipBorders.Length == 3 && chipBorders.All(chip => chip.CornerRadius == UiRadii.ChipRadius &&
                   LiveDescendants<Path>(chip).Any() && LiveDescendants<TextBlock>(chip).Any()) &&
@@ -504,20 +505,22 @@ internal static partial class Parts146Checks
             "Every hero chip is a rectangular 8px label with an icon and text (never color-only)");
 
         Check(live.LedgerCards.Count == 3 && LiveFind<Border>(frame, "OpLedgerNotChecked") is not null &&
-              live.PermanentNoticeRow is null &&
+              live.CoverageSection is not null &&
               view.Ledger.NotCheckedItems.Any(item => item.Contains("Shared libraries in Common Files", StringComparison.Ordinal)) &&
-              view.Ledger.NotCheckedItems.Any(item => item.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
-              view.Ledger.NotCheckedItems.Any(item => item.Contains("program files", StringComparison.OrdinalIgnoreCase)) &&
+              view.Ledger.NotCheckedItems.All(item => !item.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
+              view.Ledger.CoverageItems.Any(item => item.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
+              view.Ledger.CoverageTargets.Contains(RemovalStage.ServicesAndTasks) &&
               LiveDescendants<TextBlock>(live.LedgerCards[0]).Any(block => LivePlain(block.Text) == "3/4") &&
               LiveDescendants<TextBlock>(live.LedgerCards[1]).Any(block => block.Text == "In quarantine") &&
               LiveDescendants<TextBlock>(live.LedgerCards[1]).Any(block => block.Text == "Protected & kept") &&
               LiveDescendants<TextBlock>(live.LedgerCards[1]).Any(block => block.Text == "Uncertain, preserved") &&
-              LiveDescendants<TextBlock>(live.LedgerCards[2]).Any(block => LivePlain(block.Text) == "3"),
-            $"Ledger shows three cards; the Not-checked card lists partial checks, unaccounted incomplete scans and the permanent notice; stat boxes show real counts (cards={live.LedgerCards.Count}, permanent={(live.PermanentNoticeRow != null)}, items={string.Join(" | ", view.Ledger.NotCheckedItems)})");
+              LiveDescendants<TextBlock>(live.LedgerCards[2]).Any(block => LivePlain(block.Text) == "2"),
+            $"Ledger shows three cards; the Not-checked card lists only genuinely incomplete required checks while the unsupported check lives quietly in Coverage; stat boxes show real counts (cards={live.LedgerCards.Count}, coverage={(live.CoverageSection != null)}, items={string.Join(" | ", view.Ledger.NotCheckedItems)}, coverageItems={string.Join(" | ", view.Ledger.CoverageItems)})");
         var notCheckedCard = live.LedgerCards[2];
         Check(LiveDescendants<TextBlock>(notCheckedCard).Any(block => block.Text.Contains("Shared libraries in Common Files", StringComparison.Ordinal)) &&
-              LiveDescendants<TextBlock>(notCheckedCard).Any(block => block.Text.Contains("Services & scheduled tasks", StringComparison.Ordinal)),
-            "The Not-checked card includes permanent limitation notices in its item list");
+              LiveDescendants<TextBlock>(notCheckedCard).All(block => !block.Text.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
+              LiveDescendants<TextBlock>(live.CoverageSection!).Any(block => block.Text.Contains("Services & scheduled tasks", StringComparison.Ordinal)),
+            "The Not-checked card contains only incomplete required checks; the coverage section lists the unsupported services check");
 
         var finishedCards = live.StageCards.ToArray();
         Check(finishedCards.Single(card => card.Stage == RemovalSummaryStage.ScanAndCleanLeftovers).Expanded &&
@@ -581,6 +584,56 @@ internal static partial class Parts146Checks
         frame.Child = null;
     }
 
+    private static void LiveArabicCoverage158Checks()
+    {
+        foreach (bool arabic in new[] { false, true })
+        {
+            var state = new OperationProgramState("Sample App");
+            void Snap(RemovalStage stage, RemovalStageState status, string message) =>
+                state.Snapshots[stage] = LiveSnap("op-coverage", "Sample App", stage, status, message);
+            Snap(RemovalStage.Analyzing, RemovalStageState.Completed, "Removal plan prepared");
+            Snap(RemovalStage.OfficialUninstaller, RemovalStageState.Skipped, "Direct removal route; the official uninstaller is not used");
+            Snap(RemovalStage.DirectRemoval, RemovalStageState.Completed, "Files removed");
+            Snap(RemovalStage.ProgramFiles, RemovalStageState.Completed, "Program files removed");
+            Snap(RemovalStage.AppDataProgramData, RemovalStageState.Completed, "AppData checked");
+            Snap(RemovalStage.Registry, RemovalStageState.Completed, "Registry entries removed");
+            Snap(RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
+                "Service and scheduled-task leftover scanning is not supported in this build.");
+            Snap(RemovalStage.QuarantineOrDelete, RemovalStageState.Completed, "Quarantine completed");
+            Snap(RemovalStage.Verification, RemovalStageState.Completed, "Removal verified");
+            state.Started = true;
+            state.Outcome = BatchItemOutcome.Succeeded;
+            state.Result = LiveSummary(BatchItemOutcome.Succeeded, true);
+            var view = OperationViewBuilder.Build(state, 0, arabic);
+            if (arabic)
+                Check(view.Status == OperationProgramStatus.Completed && view.Tone == OperationTone.Success &&
+                      view.StatusLabel == OperationStatusInfo.ProgramStatusLabel(OperationProgramStatus.Completed, true) &&
+                      view.Headline == "تمت الإزالة بنجاح" &&
+                      view.Chips.Select(chip => chip.Text).SequenceEqual(new[] { "بلا أخطاء", "بلا تحذيرات" }) &&
+                      view.Ledger.ShowCoverage && !view.Ledger.ShowNotCheckedCard && view.Ledger.NotExecutedCount == 0 &&
+                      view.Ledger.CoverageLabel == "التغطية" &&
+                      view.Ledger.CoverageHeading == "لا تنطبق على هذه الإزالة" &&
+                      OperationViewBuilder.ContainsArabic(view.Ledger.CoverageBody) &&
+                      view.Ledger.CoverageItems.Any(item => item.Contains("الخدمات والمهام المجدولة", StringComparison.Ordinal) &&
+                          item.Contains("هذا الإصدار لا يملك فاحصًا لها", StringComparison.Ordinal)) &&
+                      view.Ledger.CoverageTargets.Contains(RemovalStage.ServicesAndTasks) &&
+                      view.Stages.Single(stage => stage.Stage == RemovalSummaryStage.ScanAndCleanLeftovers).Status == OperationCheckStatus.Done,
+                    "Arabic clean verified removal shows the green success headline تمت الإزالة بنجاح and quiet Arabic Coverage labels without warning chips");
+            else
+                Check(view.Status == OperationProgramStatus.Completed && view.Tone == OperationTone.Success &&
+                      view.Headline == "Removed successfully" &&
+                      view.Chips.Select(chip => chip.Text).SequenceEqual(new[] { "No errors", "No warnings" }) &&
+                      view.Ledger.ShowCoverage && !view.Ledger.ShowNotCheckedCard &&
+                      view.Ledger.CoverageLabel == "Coverage" &&
+                      view.Ledger.CoverageHeading == "Not applicable to this removal" &&
+                      view.Ledger.CoverageItems.Any(item => item.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
+                      view.Ledger.CoverageItems.Any(item => item.Contains("official uninstaller", StringComparison.OrdinalIgnoreCase)) &&
+                      view.Ledger.CoverageTargets.Contains(RemovalStage.ServicesAndTasks) &&
+                      view.Ledger.CoverageTargets.Contains(RemovalStage.OfficialUninstaller),
+                    "English clean verified removal shows the green success headline Removed successfully and quiet English Coverage labels without warning chips");
+        }
+    }
+
     // ───────────────────────── 2. Clean completed + permanent limitation notice ─────────────────────────
 
     private static void LiveCleanCompleted158Checks()
@@ -618,34 +671,35 @@ internal static partial class Parts146Checks
 
         var view = live.CurrentView!;
         Check(view.Status == OperationProgramStatus.Completed && view.Tone == OperationTone.Success &&
-              view.StatusLabel == "Operation completed" && view.Headline == "The program was removed and verified gone" &&
+              view.StatusLabel == "Operation completed" && view.Headline == "Removed successfully" &&
               view.DoneStages == 4 && view.TotalStages == 4 && view.StageBarTitle == "4 of 4 stages completed",
-            "A clean verified removal reads Completed in the success tone with 4 of 4 stages completed and no misleading partial bar");
+            "A clean verified removal reads Completed in the success tone with the Removed successfully headline, 4 of 4 stages completed and no misleading partial bar");
         var scanStage = view.Stages.Single(stage => stage.Stage == RemovalSummaryStage.ScanAndCleanLeftovers);
         Check(scanStage.Status == OperationCheckStatus.Done && !scanStage.NeedsAttention &&
               scanStage.Checks.Single(check => check.Stage == RemovalStage.ServicesAndTasks).Status == OperationCheckStatus.Unsupported &&
               scanStage.Checks.Single(check => check.Stage == RemovalStage.ServicesAndTasks).StatusLabel == "Not supported" &&
-              scanStage.Notes.Any(note => note.Tone == OperationTone.Warning &&
+              scanStage.Notes.Any(note => note.Tone == OperationTone.Neutral &&
                   note.Text.Contains("Services & scheduled tasks", StringComparison.Ordinal)),
-            "The permanent services/tasks limitation stays visible as a warning note and a Not supported check, without blocking stage completion");
-        Check(view.Chips.Select(chip => chip.Text).SequenceEqual(new[] { "No errors", "No warnings", "1 check not run" }) &&
-              view.Ledger.ShowPermanentRow && !view.Ledger.ShowNotCheckedCard &&
-              view.Ledger.PermanentNotices.Count == 1 &&
-              view.Ledger.PermanentNotices[0] == "Not checked: Services & scheduled tasks - this build has no scanner for them" &&
-              view.Ledger.PermanentTargets.SequenceEqual(new[] { RemovalStage.ServicesAndTasks }),
-            "A clean run with only the permanent limitation shows No errors, No warnings and exactly one not-run check with the permanent notice");
+            "The permanent services/tasks limitation stays visible as a quiet neutral note and a Not supported check, without blocking stage completion");
+        Check(view.Chips.Select(chip => chip.Text).SequenceEqual(new[] { "No errors", "No warnings" }) &&
+              view.Ledger.ShowCoverage && !view.Ledger.ShowNotCheckedCard && view.Ledger.NotExecutedCount == 0 &&
+              view.Ledger.CoverageItems.Any(item => item.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
+              view.Ledger.CoverageItems.All(item => !item.Contains("Shared libraries", StringComparison.Ordinal)) &&
+              view.Ledger.CoverageTargets.Contains(RemovalStage.ServicesAndTasks),
+            "A clean run with only unsupported or not-required checks shows No errors and No warnings, with no not-run warning chip; those checks live in Coverage");
         Check(live.LedgerCards.Count == 2 && LiveFind<Border>(frame, "OpLedgerNotChecked") is null &&
-              live.PermanentNoticeRow is { CornerRadius: var noticeRadius } &&
+              live.CoverageSection is { CornerRadius: var noticeRadius } coverage &&
               noticeRadius == UiRadii.NoticeRadius &&
-              LiveBrushColor(live.PermanentNoticeRow.Background) == live.Palette.WarningTint &&
-              LiveBrushColor(live.PermanentNoticeRow.BorderBrush) == live.Palette.ToneBorder(OperationTone.Warning),
-            "With only the permanent limitation the ledger keeps two cards and shows a slim 12px-radius amber notice row instead of a third card");
-        var notice = live.PermanentNoticeRow!;
-        Check(LiveDescendants<TextBlock>(notice).Any(block => block.Text == view.Ledger.PermanentNotices[0]) &&
-              LiveDescendants<Path>(notice).Any(path => LiveBrushColor(path.Stroke) == live.Palette.Warning) &&
+              LiveBrushColor(coverage.Background) == live.Palette.SurfaceSubtle &&
+              LiveBrushColor(coverage.BorderBrush) == live.Palette.Border,
+            "With only coverage notes the ledger keeps two cards and shows a quiet 12px-radius neutral Coverage section instead of a warning card or amber row");
+        var notice = live.CoverageSection!;
+        Check(LiveDescendants<TextBlock>(notice).Any(block => block.Text.Contains("Services & scheduled tasks", StringComparison.Ordinal)) &&
+              LiveDescendants<TextBlock>(notice).Any(block => block.Text == "Coverage") &&
+              LiveDescendants<Path>(notice).All(path => LiveBrushColor(path.Stroke) != live.Palette.Warning) &&
               live.ShowDetailsButton is { MinHeight: 40 } &&
               LiveDescendants<TextBlock>(live.ShowDetailsButton).Any(block => block.Text == "Show details"),
-            "The amber notice pairs a warning icon with the real limitation text and a Show details link");
+            "The quiet Coverage section uses neutral iconography and text and still offers a Show details link");
         Check(live.StageCards.All(card => !card.Expanded),
             "A clean completed run starts with every stage collapsed (no Partial/Failed stage to open)");
         LiveClick(live.ShowDetailsButton!);
@@ -1118,10 +1172,13 @@ internal static partial class Parts146Checks
             $"560px window lays out without horizontal overflow (column {live.ContentColumn.ActualWidth:F0}px, scrollable width {scroll.ScrollableWidth:F1})");
         var cards = live.LedgerCards.ToArray();
         var boxes = cards.Select(card => LiveBounds(card, frame)).ToArray();
+        var coverageBox = live.CoverageSection is null ? default : LiveBounds(live.CoverageSection, frame);
         Check(boxes[0].Width > 400 && Math.Abs(boxes[0].Left - boxes[1].Left) < 1 &&
               boxes[1].Top > boxes[0].Top + boxes[0].Height && boxes[2].Top > boxes[1].Top + boxes[1].Height &&
-              boxes.All(box => box.Right <= 560 - 30),
-            "Below 760px the three ledger cards stack into one column inside the content padding");
+              boxes.All(box => box.Right <= 560 - 30) &&
+              live.CoverageSection is not null &&
+              coverageBox.Top > boxes[2].Top + boxes[2].Height && coverageBox.Right <= 560 - 30,
+            "Below 760px the three ledger cards and the Coverage section stack into one column inside the content padding");
         var programCard = LiveFind<Border>(frame, "OpProgramCard")!;
         var heroHeadline = LiveFind<TextBlock>(frame, "OpHeroHeadline")!;
         Check(LiveBounds(programCard, frame).Top >= LiveBounds(heroHeadline, frame).Bottom &&

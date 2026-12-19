@@ -110,18 +110,21 @@ public sealed class DeepLeftoverService
     {
         token.ThrowIfCancellationRequested();
         var results = new List<DeepLeftoverCandidate>();
-        var partialReasons = new List<string>();
+        var registryProblems = new List<string>();
+        var appDataProblems = new List<string>();
+        var programFileProblems = new List<string>();
         long examined = 0;
-        void Partial(string reason)
+        static void AddProblem(List<string> list, string reason)
         {
-            if (partialReasons.Count < MaxReportedReasons && !partialReasons.Contains(reason, StringComparer.Ordinal))
-                partialReasons.Add(reason);
-            else if (partialReasons.Count == MaxReportedReasons)
-                partialReasons.Add("Additional partial-scan reasons were omitted.");
+            if (list.Count < MaxReportedReasons && !list.Contains(reason, StringComparer.Ordinal))
+                list.Add(reason);
+            else if (list.Count == MaxReportedReasons)
+                list.Add("Additional partial-scan reasons were omitted.");
         }
         DeepLeftoverScan Finish()
         {
-            var reasons = partialReasons.Distinct(StringComparer.Ordinal).ToArray();
+            var reasons = registryProblems.Concat(appDataProblems).Concat(programFileProblems)
+                .Distinct(StringComparer.Ordinal).ToArray();
             return new DeepLeftoverScan(results, reasons.Length > 0, reasons, examined);
         }
         void ReportUnsupportedStage() =>
@@ -150,8 +153,6 @@ public sealed class DeepLeftoverService
         bool ambiguousProduct = product.Length > 0 && inventory.Any(other =>
             !UninstallVerificationService.Matches(program, other) &&
             InstallationPathResolver.NormalizeProduct(other.Name) == product);
-        if (ambiguousProduct)
-            Partial("Another installed application shares the product name; owned-data and settings scan was skipped.");
 
         reporter?.Report(RemovalStage.Registry, RemovalStageState.Running, "Checking exact uninstall registration and settings keys");
         foreach (var record in before.Registry)
@@ -167,7 +168,6 @@ public sealed class DeepLeftoverService
             });
         }
         int settingsFound = 0;
-        if (!ambiguousProduct)
         {
             var settings = new Dictionary<string, RegistryCleanupTarget>(StringComparer.OrdinalIgnoreCase);
             IReadOnlyList<RegistryCleanupTarget> fresh;
@@ -176,7 +176,7 @@ public sealed class DeepLeftoverService
             catch (Exception ex) when (RemovalEngine.IsItemError(ex))
             {
                 fresh = Array.Empty<RegistryCleanupTarget>();
-                Partial("Registry settings keys could not be fully scanned: " + RemovalEngine.Reason(ex));
+                AddProblem(registryProblems, "Registry settings keys could not be fully scanned: " + RemovalEngine.Reason(ex));
             }
             foreach (var target in fresh)
             {
@@ -208,7 +208,7 @@ public sealed class DeepLeftoverService
                 });
             }
         }
-        int registryPartialCount = partialReasons.Count;
+        int registryPartialCount = registryProblems.Count;
         // Terminal stage reports are emitted at the end in checklist order
         // (Program Files, AppData/ProgramData, Registry, Services) so a later
         // stage is never Completed while an earlier stage is still Running.
@@ -217,7 +217,6 @@ public sealed class DeepLeftoverService
         reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Running,
             "Scanning AppData and ProgramData for application-owned folders");
         int ownedFound = 0, ownedProtected = 0;
-        if (!ambiguousProduct)
         {
             IReadOnlyList<OwnedDataFolder> scanned = Array.Empty<OwnedDataFolder>();
             var ownedIssues = new List<string>();
@@ -225,7 +224,7 @@ public sealed class DeepLeftoverService
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) when (RemovalEngine.IsItemError(ex))
             { ownedIssues.Add("AppData/ProgramData scan failed: " + RemovalEngine.Reason(ex)); }
-            foreach (string issue in ownedIssues.Take(4)) Partial(issue);
+            foreach (string issue in ownedIssues.Take(4)) AddProblem(appDataProblems, issue);
 
             foreach (var data in before.Data.Concat(scanned)
                          .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
@@ -239,6 +238,8 @@ public sealed class DeepLeftoverService
                 string evidence = string.IsNullOrWhiteSpace(data.Evidence)
                     ? "Verified application-owned data folder; product and publisher evidence matched"
                     : data.Evidence;
+                if (ambiguousProduct)
+                    evidence += "; another installed application shares the product name, so this folder is preserved for explicit review and never removed automatically";
                 bool otherProfile = data.OtherUserProfile || IsOtherUserProfilePath(data.Path);
                 if (otherProfile)
                 {
@@ -262,9 +263,11 @@ public sealed class DeepLeftoverService
                 catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { valid = false; }
                 if (!valid) continue;
                 int personal = CountPersonalFiles(data.Path, token);
-                string personalNote = personal > 0
-                    ? $"; contains {personal} personal-looking file(s). The folder is moved intact to Quarantine (restorable) only after explicit review"
-                    : "; needs explicit review; moved intact to Quarantine (restorable) only after approval";
+                string personalNote = ambiguousProduct
+                    ? "; preserved for explicit review because another installed application shares the product name; never removed automatically"
+                    : personal > 0
+                        ? $"; contains {personal} personal-looking file(s). The folder is moved intact to Quarantine (restorable) only after explicit review"
+                        : "; needs explicit review; moved intact to Quarantine (restorable) only after approval";
                 results.Add(new DeepLeftoverCandidate("Owned data", data.Path, data.Bytes,
                     evidence + personalNote, false,
                     ct => QuarantineOwnedDataAsync(owner, inventory, data, ct), () => Directory.Exists(data.Path))
@@ -273,27 +276,34 @@ public sealed class DeepLeftoverService
                 });
             }
         }
-        appDataPartialCount = partialReasons.Count;
+        appDataPartialCount = appDataProblems.Count;
 
         reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Running,
             "Scanning the verified installation folder");
         if (root.Length > 0 && Directory.Exists(root))
         {
-            var rootScan = await AddInstallationRootCandidatesAsync(results, program, root, inventory, token, Partial);
+            var rootScan = await AddInstallationRootCandidatesAsync(results, program, root, inventory, token,
+                reason => AddProblem(programFileProblems, reason));
             examined += rootScan.Examined;
         }
-        var finalReasons = partialReasons.Distinct(StringComparer.Ordinal).ToArray();
+        var finalReasons = programFileProblems.Distinct(StringComparer.Ordinal).ToArray();
+        var registryReasons = registryProblems.Distinct(StringComparer.Ordinal).ToArray();
+        var appDataReasons = appDataProblems.Distinct(StringComparer.Ordinal).ToArray();
         reporter?.Report(RemovalStage.ProgramFiles,
             finalReasons.Length > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
             finalReasons.Length > 0 ? "Installation folder scan was partial: " + string.Join(" | ", finalReasons.Take(3)) : "Installation folder scan finished",
             examined: examined, found: results.Count);
         reporter?.Report(RemovalStage.AppDataProgramData,
             appDataPartialCount > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
-            "AppData and ProgramData scan finished", examined: ownedFound, found: ownedFound,
+            appDataPartialCount > 0
+                ? "AppData and ProgramData scan finished with issues: " + string.Join(" | ", appDataReasons.Take(3))
+                : "AppData and ProgramData scan finished", examined: ownedFound, found: ownedFound,
             warnings: ownedProtected);
         reporter?.Report(RemovalStage.Registry,
             registryPartialCount > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
-            "Uninstall registration and settings scan finished", examined: before.Registry.Count + settingsFound,
+            registryPartialCount > 0
+                ? "Uninstall registration and settings scan finished with issues: " + string.Join(" | ", registryReasons.Take(3))
+                : "Uninstall registration and settings scan finished", examined: before.Registry.Count + settingsFound,
             found: settingsFound + results.Count(candidate => candidate.Category == "Registry"),
             warnings: registryPartialCount);
         ReportUnsupportedStage();

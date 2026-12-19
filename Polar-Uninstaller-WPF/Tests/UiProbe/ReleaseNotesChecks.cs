@@ -972,9 +972,9 @@ internal static partial class Parts146Checks
             string locale = arabic ? "ar" : "en";
             var releases = ReleaseNotesService.Load(arabic);
             var release = ReleaseNotesService.FindCurrent(releases, AppInfo.Version);
-            Check(release is not null && !release.HasStructuredChanges && release.Entries.Count == 14
-                && release.FixCount == 8 && release.ImprovementCount == 6,
-                $"{locale}: the installed v{AppInfo.Version} page uses the backward-compatible legacy fallback (8 fixes, 6 improvements)");
+            Check(release is not null && !release.HasStructuredChanges && release.Entries.Count == 4
+                && release.FixCount == 2 && release.ImprovementCount == 2,
+                $"{locale}: the installed v{AppInfo.Version} page uses the backward-compatible legacy fallback (2 fixes, 2 improvements/features)");
             var view = new ReleaseNotesView(arabic);
             var (surface, _) = WnLayout(view, 1320);
             var version = WnFind<TextBlock>(view, "NotesVersion")!;
@@ -982,10 +982,10 @@ internal static partial class Parts146Checks
             var cards = WnFind<Panel>(view, "NotesCards")!;
             var firstCard = (Border)cards.Children[0];
             var firstLabel = WnDescendants<TextBlock>(firstCard).FirstOrDefault(block => block.FontSize == 12 && block.FontWeight == FontWeights.Bold);
-            Check(version.Text == "v" + AppInfo.Version && cards.Children.Count == 14
+            Check(version.Text == "v" + AppInfo.Version && cards.Children.Count == 4
                 && WnDescendants<Button>(tabs).Count() == 3
                 && firstLabel is not null && WnPlain(firstLabel.Text) == (arabic ? "مُصلَح" : "FIXED"),
-                $"{locale}: the production page shows v{AppInfo.Version} with 14 cards and localised type labels");
+                $"{locale}: the production page shows v{AppInfo.Version} with 4 cards and localised type labels");
             WnScreenshot(IOPath.Combine(evidence, $"current-v{AppInfo.Version}-{locale}.png"), surface, 1320, Math.Max(900, surface.ActualHeight));
             surface.Child = null;
         }

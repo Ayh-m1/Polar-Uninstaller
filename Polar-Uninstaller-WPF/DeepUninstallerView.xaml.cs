@@ -646,7 +646,6 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
                 activity.WriteBilingual("WARNING",
                     $"Deep leftover scan is PARTIAL ({scan.PartialReasons.Count} reason(s)); results are incomplete: {reasons}",
                     $"فحص البقايا العميق جزئي ({DisplayFormat.Isolate(DisplayFormat.Number(scan.PartialReasons.Count))} سبب)؛ النتائج غير مكتملة: {reasons}");
-                reporter?.Report(RemovalStage.ProgramFiles,RemovalStageState.Incomplete,"Deep scan partial: "+reasons);
                 reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,
                     "Removal verified, but the deep leftover scan was partial: "+string.Join(" | ",scan.PartialReasons.Take(3)));
             }

@@ -99,9 +99,12 @@ public sealed record OperationLedger(
     IReadOnlyList<string> NotCheckedItems,
     string NotCheckedStatLabel,
     string NotCheckedStatValue,
-    bool ShowPermanentRow,
-    IReadOnlyList<string> PermanentNotices,
-    IReadOnlyList<RemovalStage> PermanentTargets,
+    bool ShowCoverage,
+    string CoverageLabel,
+    string CoverageHeading,
+    string CoverageBody,
+    IReadOnlyList<string> CoverageItems,
+    IReadOnlyList<RemovalStage> CoverageTargets,
     int NotExecutedCount);
 
 public sealed record OperationProgramView(
@@ -161,7 +164,7 @@ public static class OperationStatusInfo
     {
         OperationCheckStatus.Done => OperationTone.Success,
         OperationCheckStatus.Running => OperationTone.Info,
-        OperationCheckStatus.Unsupported => OperationTone.Warning,
+        OperationCheckStatus.Unsupported => OperationTone.Neutral,
         OperationCheckStatus.Partial => OperationTone.Warning,
         OperationCheckStatus.Failed => OperationTone.Danger,
         _ => OperationTone.Neutral
@@ -253,9 +256,9 @@ public static class OperationStatusInfo
 public static class OperationViewBuilder
 {
     /// <summary>
-    /// Permanent build limitations. They are shown once as a slim notice row
-    /// (with a jump link to the matching check) instead of a full "not checked"
-    /// card whenever they are the only unchecked scope.
+    /// Permanent build limitations. They are listed once as quiet coverage
+    /// notes (with a jump link to the matching check) instead of warnings or
+    /// a "not checked" card whenever they are the only unchecked scope.
     /// </summary>
     public static readonly IReadOnlyList<PermanentLimitation> PERMANENT_LIMITATIONS = new[]
     {
@@ -345,8 +348,8 @@ public static class OperationViewBuilder
                 "Removing the program and verifying the result",
                 "جارٍ إزالة البرنامج والتحقق من النتيجة"),
             OperationProgramStatus.Completed => L(arabic,
-                "The program was removed and verified gone",
-                "تمت إزالة البرنامج والتحقق من ذلك"),
+                "Removed successfully",
+                "تمت الإزالة بنجاح"),
             OperationProgramStatus.CompletedWithNotes => L(arabic,
                 "The program was removed, with notes to review",
                 "تمت إزالة البرنامج مع ملاحظات تستحق المراجعة"),
@@ -370,11 +373,11 @@ public static class OperationViewBuilder
                 "Here is what the tool is doing step by step, and what has actually been verified so far.",
                 "نعرض هنا ما يفعله البرنامج خطوة بخطوة، وما تم التحقق منه فعليًا حتى الآن."),
             OperationProgramStatus.Completed => L(arabic,
-                "The program was removed and the required checks within the stated scope finished. Review the details to see what was verified and what was not checked.",
-                "أُزيل البرنامج وأُنجزت الفحوصات المطلوبة ضمن النطاق الموضح أدناه. راجع التفاصيل لمعرفة ما تم التحقق منه وما لم يُفحص."),
+                "The program was removed and verified gone. Checks that do not apply to this removal route or are not supported in this build are listed under Coverage for reference and do not change the result.",
+                "تمت إزالة البرنامج والتحقق من زواله. الفحوص التي لا تنطبق على طريقة الإزالة هذه أو غير المدعومة في هذا الإصدار مدرجة في قسم التغطية للاطلاع ولا تغيّر النتيجة."),
             OperationProgramStatus.CompletedWithNotes => L(arabic,
-                "The program was removed, but some checks did not fully complete or warnings were recorded. The details below show what was verified and what remains unchecked.",
-                "أُزيل البرنامج، لكن بعض الفحوصات لم تكتمل كليًا أو سُجلت تحذيرات. التفاصيل أدناه توضح ما تم التحقق منه وما بقي دون فحص."),
+                "The program was removed, but warnings were recorded or a required check did not finish. The details below show what was verified and what still needs attention.",
+                "أُزيل البرنامج، لكن سُجلت تحذيرات أو لم يكتمل فحص مطلوب. التفاصيل أدناه توضح ما تم التحقق منه وما ما زال يحتاج إلى مراجعة."),
             OperationProgramStatus.Failed => L(arabic,
                 "The operation stopped before removal could be verified. Review the open stage below for the reason and what was verified before stopping, then try again.",
                 "توقفت العملية قبل التحقق من الإزالة. راجع المرحلة المفتوحة أدناه لمعرفة السبب وما تم التحقق منه قبل التوقف، ثم أعد المحاولة."),
@@ -410,7 +413,10 @@ public static class OperationViewBuilder
                 L(arabic, "Now: " + (currentStep ?? "waiting for the first engine event"),
                     "الآن: " + (currentStep ?? "بانتظار أول حدث من المحرك")),
                 OperationTone.Info, "live", Live: true));
-        int notExecutedChip = incomplete.PermanentCount + incomplete.NonPermanentCount;
+        // Only genuinely incomplete required checks appear in the summary.
+        // Not-required and unsupported checks are quiet coverage notes that
+        // never turn a verified removal into a warning or a failure.
+        int notExecutedChip = incomplete.NonPermanentCount;
         if (result != null)
         {
             int errors = Math.Max(0, result.Errors);
@@ -428,18 +434,14 @@ public static class OperationViewBuilder
                     warnings == 1 ? "1 warning" : $"{warningCount} warnings",
                     $"{warningCount} تحذيرات"), OperationTone.Warning, "alert"));
         }
-        else if (incomplete.NonPermanentCount > 0 || incomplete.PermanentCount > 0)
-        {
-            notExecutedChip = incomplete.PermanentCount + incomplete.NonPermanentCount;
-        }
         if (notExecutedChip > 0)
         {
             string notExecutedText = Num(notExecutedChip, arabic);
             chips.Add(new OperationChip(
                 L(arabic,
-                    notExecutedChip == 1 ? "1 check not run" : $"{notExecutedText} checks not run",
-                    $"{notExecutedText} فحص لم يُنفَّذ"),
-                OperationTone.Warning, "minus"));
+                    notExecutedChip == 1 ? "1 required check did not finish" : $"{notExecutedText} required checks did not finish",
+                    notExecutedChip == 1 ? "فحص مطلوب واحد لم يكتمل" : $"{notExecutedText} فحوص مطلوبة لم تكتمل"),
+                OperationTone.Warning, "alert"));
         }
 
         int rawDoneStages = stages.Count(stage => stage.Status == OperationCheckStatus.Done);
@@ -528,30 +530,57 @@ public static class OperationViewBuilder
 
     private sealed record IncompleteAnalysis(
         List<string> NonPermanentItems,
-        List<string> PermanentNotices,
-        List<RemovalStage> PermanentTargets,
-        int NonPermanentCount,
-        int PermanentCount);
+        List<string> CoverageItems,
+        List<RemovalStage> CoverageTargets,
+        int NonPermanentCount);
 
     private static IncompleteAnalysis AnalyzeIncomplete(OperationProgramState state,
         IReadOnlyList<OperationStageView> stages, RemovalFinalSummary? result, bool arabic)
     {
         var items = new List<string>();
-        var notices = new List<string>();
+        var coverage = new List<string>();
         var targets = new List<RemovalStage>();
-        int nonPermanent = 0, permanent = 0;
+        int nonPermanent = 0;
+
+        void AddCoverage(string line, RemovalStage stage)
+        {
+            if (!string.IsNullOrWhiteSpace(line) && !coverage.Exists(item => string.Equals(item, line, StringComparison.Ordinal)))
+                coverage.Add(line);
+            if (!targets.Contains(stage)) targets.Add(stage);
+        }
+        void AddPermanentCoverage(RemovalStage stage)
+        {
+            var limitation = PERMANENT_LIMITATIONS[0];
+            AddCoverage(arabic
+                ? $"{limitation.TitleArabic}: {limitation.DetailArabic}"
+                : $"{limitation.TitleEnglish}: {limitation.DetailEnglish}", stage);
+        }
 
         var allChecks = stages.SelectMany(stage => stage.Checks).ToList();
         foreach (var check in allChecks)
         {
             if (check.Stage == RemovalStage.Completed) continue;
-            if (check.Status == OperationCheckStatus.Unsupported && check.Stage == RemovalStage.ServicesAndTasks)
+            if (check.Status is OperationCheckStatus.Unsupported or OperationCheckStatus.NotRequired)
             {
-                permanent++;
-                AddPermanentNotice(check.Stage, notices, targets, arabic);
+                // Checks that do not apply to this route or are not supported by
+                // this build are coverage information, not warnings or failures.
+                string detail, title = check.Title;
+                if (check.Status == OperationCheckStatus.Unsupported && check.Stage == RemovalStage.ServicesAndTasks)
+                {
+                    var limitation = PERMANENT_LIMITATIONS[0];
+                    title = L(arabic, limitation.TitleEnglish, limitation.TitleArabic);
+                    detail = L(arabic, limitation.DetailEnglish, limitation.DetailArabic);
+                }
+                else
+                    detail = string.IsNullOrWhiteSpace(check.Summary)
+                        ? (check.Status == OperationCheckStatus.Unsupported
+                            ? L(arabic, "not supported in this build", "غير مدعوم في هذا الإصدار")
+                            : L(arabic, "not required for this removal route", "غير مطلوب لطريقة الإزالة هذه"))
+                        : check.Summary;
+                AddCoverage($"{title}: {detail}", check.Stage);
                 continue;
             }
-            if (check.Status is OperationCheckStatus.Unsupported or OperationCheckStatus.Partial or OperationCheckStatus.Failed)
+            if (check.Status is OperationCheckStatus.Partial or OperationCheckStatus.Failed)
             {
                 nonPermanent++;
                 string line = check.Summary.Length > 0 ? $"{check.Title}: {check.Summary}" : check.Title;
@@ -568,7 +597,7 @@ public static class OperationViewBuilder
                 string text = raw.Trim();
                 if (IsPermanentLimitationMessage(text))
                 {
-                    if (targets.Count == 0) AddPermanentNotice(RemovalStage.ServicesAndTasks, notices, targets, arabic);
+                    AddPermanentCoverage(RemovalStage.ServicesAndTasks);
                     continue;
                 }
                 if (completedSnapshot != null && string.Equals(completedSnapshot.Message, text, StringComparison.Ordinal))
@@ -578,33 +607,26 @@ public static class OperationViewBuilder
                     state.Snapshots.TryGetValue(check.Stage, out var snapshot) &&
                     string.Equals(snapshot.Message, text, StringComparison.Ordinal));
                 if (accounted) continue;
+                var source = state.Snapshots.Values.FirstOrDefault(snapshot =>
+                    string.Equals(snapshot.Message, text, StringComparison.Ordinal));
+                if (source != null && source.State is RemovalStageState.NotRequired or RemovalStageState.Skipped
+                        or RemovalStageState.SkippedSafely or RemovalStageState.Unsupported)
+                {
+                    string why = ExplanationText(source.Explanation?.Why, arabic);
+                    if (string.IsNullOrWhiteSpace(why) || (arabic && !ContainsArabic(why)))
+                        why = source.State == RemovalStageState.Unsupported
+                            ? L(arabic, "not supported in this build", "غير مدعوم في هذا الإصدار")
+                            : L(arabic, "not required for this removal route", "غير مطلوب لطريقة الإزالة هذه");
+                    AddCoverage($"{RemovalStageText.Title(source.Stage, arabic)}: {why}", source.Stage);
+                    continue;
+                }
                 nonPermanent++;
                 if (!items.Exists(item => string.Equals(item, text, StringComparison.Ordinal))) items.Add(text);
             }
         }
 
-        return new IncompleteAnalysis(items, notices, targets, nonPermanent, permanent);
+        return new IncompleteAnalysis(items, coverage, targets, nonPermanent);
     }
-
-    private static void AddPermanentNotice(RemovalStage stage, List<string> notices, List<RemovalStage> targets, bool arabic)
-    {
-        foreach (var limitation in PERMANENT_LIMITATIONS)
-        {
-            if (!string.Equals(limitation.StageMessage, StageLimitationMessage(stage), StringComparison.OrdinalIgnoreCase)) continue;
-            string notice = PermanentNotice(limitation, arabic);
-            if (!notices.Exists(item => string.Equals(item, notice, StringComparison.Ordinal))) notices.Add(notice);
-            if (!targets.Contains(stage)) targets.Add(stage);
-        }
-        if (notices.Count == 0)
-        {
-            string notice = PermanentNotice(PERMANENT_LIMITATIONS[0], arabic);
-            if (!notices.Exists(item => string.Equals(item, notice, StringComparison.Ordinal))) notices.Add(notice);
-            if (!targets.Contains(stage)) targets.Add(stage);
-        }
-    }
-
-    private static string StageLimitationMessage(RemovalStage stage) =>
-        stage == RemovalStage.ServicesAndTasks ? PERMANENT_LIMITATIONS[0].StageMessage : "";
 
     private static OperationLedger BuildLedger(OperationProgramState state, IReadOnlyList<OperationStageView> stages,
         IncompleteAnalysis incomplete, OperationProgramStatus status, RemovalFinalSummary? result,
@@ -660,14 +682,11 @@ public static class OperationViewBuilder
         int protectedSkipped = Math.Max(0, result?.ProtectedSkipped ?? 0);
         int uncertain = Math.Max(0, result?.NeedsReviewPreserved ?? 0);
         bool showNotCheckedCard = incomplete.NonPermanentCount > 0;
-        bool showPermanentRow = !showNotCheckedCard && incomplete.PermanentCount > 0;
-        var notCheckedItems = new List<string>();
-        if (showNotCheckedCard)
-        {
-            notCheckedItems.AddRange(incomplete.NonPermanentItems);
-            notCheckedItems.AddRange(incomplete.PermanentNotices);
-        }
-        int totalNotExecuted = incomplete.PermanentCount + incomplete.NonPermanentCount;
+        var notCheckedItems = showNotCheckedCard
+            ? incomplete.NonPermanentItems.ToList()
+            : new List<string>();
+        int totalNotExecuted = incomplete.NonPermanentCount;
+        bool showCoverage = incomplete.CoverageItems.Count > 0;
 
         return new OperationLedger(
             removed, removedTone, removedLabel, removedHeading, removedBody,
@@ -683,13 +702,19 @@ public static class OperationViewBuilder
             L(arabic, "Uncertain, preserved", "غير مؤكدة ومحفوظة"), uncertain,
             showNotCheckedCard,
             L(arabic, "Not checked", "لم يُفحص"),
-            L(arabic, "Some checks did not run", "فحوص لم تُنفَّذ"),
+            L(arabic, "Some required checks did not finish", "فحوص مطلوبة لم تكتمل"),
             L(arabic,
-                "These checks did not complete, so we do not assume they passed:",
-                "هذه الفحوص لم تكتمل، لذلك لا نفترض أنها نجحت:"),
+                "These required checks did not complete, so we do not assume they passed:",
+                "هذه الفحوص المطلوبة لم تكتمل، لذلك لا نفترض أنها نجحت:"),
             notCheckedItems,
-            L(arabic, "Incomplete checks", "فحوص غير مكتملة"), Number(totalNotExecuted),
-            showPermanentRow, incomplete.PermanentNotices, incomplete.PermanentTargets,
+            L(arabic, "Incomplete checks", "فحوص غير مكتملة"), Num(totalNotExecuted, arabic),
+            showCoverage,
+            L(arabic, "Coverage", "التغطية"),
+            L(arabic, "Not applicable to this removal", "لا تنطبق على هذه الإزالة"),
+            L(arabic,
+                "These checks do not apply to this removal route or are not supported in this build. They do not change the result.",
+                "هذه الفحوص لا تنطبق على طريقة الإزالة هذه أو غير مدعومة في هذا الإصدار، ولا تغيّر النتيجة."),
+            incomplete.CoverageItems, incomplete.CoverageTargets,
             totalNotExecuted);
     }
 
@@ -701,8 +726,8 @@ public static class OperationViewBuilder
         var checks = internals.Select(checkStage => BuildCheck(state, stage, checkStage, arabic)).ToList();
 
         // The services & scheduled-tasks check is a permanent build limitation
-        // and stays visible as "Not supported" in its own row and in the slim
-        // not-checked notice. When it is the ONLY reason the cleanup aggregate
+        // and stays visible as "Not supported" in its own row and in the quiet
+        // Coverage section. When it is the ONLY reason the cleanup aggregate
         // is Partial, the stage itself is presented as completed so a healthy
         // run reads 4/4 with an honest note instead of looking half-finished.
         if (status == OperationCheckStatus.Partial &&
@@ -731,13 +756,13 @@ public static class OperationViewBuilder
                 var limitation = PERMANENT_LIMITATIONS[0];
                 notes.Add(new OperationNote(arabic
                     ? $"{limitation.TitleArabic}: {limitation.DetailArabic}."
-                    : $"{limitation.TitleEnglish}: {limitation.DetailEnglish}.", OperationTone.Warning));
+                    : $"{limitation.TitleEnglish}: {limitation.DetailEnglish}.", OperationTone.Neutral));
             }
             else if (snapshot.State == RemovalStageState.Unsupported)
             {
                 string why = ExplanationText(snapshot.Explanation?.Why, arabic);
                 if (string.IsNullOrWhiteSpace(why)) why = L(arabic, "not supported in this build.", "غير مدعوم في هذا الإصدار.");
-                notes.Add(new OperationNote($"{RemovalStageText.Title(snapshot.Stage, arabic)}: {why}", OperationTone.Warning));
+                notes.Add(new OperationNote($"{RemovalStageText.Title(snapshot.Stage, arabic)}: {why}", OperationTone.Neutral));
             }
             else if (snapshot.State is RemovalStageState.NotRequired or RemovalStageState.Skipped or RemovalStageState.SkippedSafely)
             {
@@ -946,8 +971,8 @@ public static class OperationViewBuilder
                 $"{ledger.QuarantinedLabel} {ledger.Quarantined} · {ledger.ProtectedLabel} {ledger.ProtectedSkipped} · {ledger.UncertainLabel} {ledger.UncertainPreserved}");
             if (ledger.ShowNotCheckedCard)
                 lines.Add($"[{ledger.NotCheckedLabel}] {ledger.NotCheckedHeading}: " + string.Join(" | ", ledger.NotCheckedItems));
-            else if (ledger.ShowPermanentRow)
-                lines.Add($"[{ledger.NotCheckedLabel}] " + string.Join(" | ", ledger.PermanentNotices));
+            if (ledger.ShowCoverage)
+                lines.Add($"[{ledger.CoverageLabel}] {ledger.CoverageHeading}: " + string.Join(" | ", ledger.CoverageItems));
         }
         return string.Join(Environment.NewLine, lines);
     }

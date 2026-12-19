@@ -72,12 +72,18 @@ public static class RegistryCleanupService
         string publisher = InstallationPathResolver.NormalizeProduct(program.Publisher);
         var executables = CollectExecutables(program, location);
 
-        // When another live application has the same normalized product name the
-        // ownership of a settings key is ambiguous, so nothing is captured.
-        if (inventory != null &&
-            inventory.Any(other => !UninstallVerificationService.Matches(program, other) &&
-                                   InstallationPathResolver.NormalizeProduct(other.Name) == product))
-            return results;
+        // When another installed application has the same normalized product
+        // name, a key is still captured only when its values reference this
+        // verified installation and never the conflicting application. This
+        // keeps the Registry check complete without claiming shared keys.
+        var conflictLocations = (inventory ?? Array.Empty<InstalledProgram>())
+            .Where(other => !UninstallVerificationService.Matches(program, other) &&
+                            InstallationPathResolver.NormalizeProduct(other.Name) == product)
+            .Select(other => InventoryMerger.NormalizePath(other.Location))
+            .Where(otherLocation => otherLocation.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        bool hasConflict = conflictLocations.Length > 0;
 
         void ScanSoftware(RegistryKey software, RegistryHive hive, RegistryView view, string prefix)
         {
@@ -94,14 +100,17 @@ public static class RegistryCleanupService
                 if (InstallationPathResolver.NormalizeProduct(name) != product) continue;
                 using var key = SafeOpen(software, name);
                 if (key == null) continue;
-                if (!ValuesReference(key, location, executables, 0, ref valueChecks)) continue;
+                var evidence = ValuesEvidence(key, location, executables, conflictLocations, 0, ref valueChecks);
+                if (!evidence.Ours || (hasConflict && evidence.Other)) continue;
                 Add(results, hive, view, prefix + "Software\\" + name, "Settings",
                     "Registry values reference the verified installation path");
             }
 
             vendors = 0;
             // Vendor\Product keys are eligible with publisher/product identity
-            // or with a value that references the verified installation.
+            // or with a value that references the verified installation. When a
+            // conflicting product exists, only an unambiguous value reference
+            // to this installation is accepted.
             foreach (string vendorName in SafeNames(software))
             {
                 token.ThrowIfCancellationRequested();
@@ -120,8 +129,9 @@ public static class RegistryCleanupService
                     if (InstallationPathResolver.NormalizeProduct(productName) != product) continue;
                     using var key = SafeOpen(vendor, productName);
                     if (key == null) continue;
-                    bool publisherEvidence = publisher.Length >= 3 && vendorProduct == publisher;
-                    bool valueEvidence = ValuesReference(key, location, executables, 0, ref valueChecks);
+                    bool publisherEvidence = !hasConflict && publisher.Length >= 3 && vendorProduct == publisher;
+                    var evidence = ValuesEvidence(key, location, executables, conflictLocations, 0, ref valueChecks);
+                    bool valueEvidence = evidence.Ours && !(hasConflict && evidence.Other);
                     if (!publisherEvidence && !valueEvidence) continue;
                     Add(results, hive, view, prefix + "Software\\" + vendorName + "\\" + productName, "Settings",
                         publisherEvidence
@@ -407,15 +417,19 @@ public static class RegistryCleanupService
         return executables.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private static bool ValuesReference(RegistryKey key, string location, IReadOnlyList<string> executables,
-        int depth, ref int checkedValues)
+    private readonly record struct ValueEvidence(bool Ours, bool Other);
+
+    private static ValueEvidence ValuesEvidence(RegistryKey key, string location,
+        IReadOnlyList<string> executables, IReadOnlyList<string> conflictLocations, int depth, ref int checkedValues)
     {
-        if (depth > 2 || checkedValues >= MaxValueChecks) return false;
+        if (depth > 2 || checkedValues >= MaxValueChecks) return new(false, false);
+        bool hasConflict = conflictLocations.Count > 0;
+        bool ours = false, other = false;
         string[] names;
         try { names = key.GetValueNames(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            return false;
+            return new(false, false);
         }
         foreach (string name in names)
         {
@@ -431,27 +445,42 @@ public static class RegistryCleanupService
             try { expanded = Environment.ExpandEnvironmentVariables(raw).Trim().Trim('"'); }
             catch (ArgumentException) { continue; }
             if (expanded.Length == 0) continue;
-            if (IsWithin(expanded, location)) return true;
-            foreach (string executable in executables)
-                if (expanded.Contains(executable, StringComparison.OrdinalIgnoreCase)) return true;
-            if (expanded.StartsWith(location, StringComparison.OrdinalIgnoreCase) &&
-                (expanded.Length == location.Length ||
-                 expanded[location.Length] is '\\' or ' ' or '"' or '/' or ','))
-                return true;
+            if (!ours && ReferencesLocation(expanded, location, executables)) ours = true;
+            if (hasConflict && !other)
+                foreach (string conflict in conflictLocations)
+                    if (ReferencesLocation(expanded, conflict, Array.Empty<string>())) { other = true; break; }
+            // Without a conflicting product one own-location match is enough,
+            // matching the original early-exit behaviour. With a conflict the
+            // whole subtree is checked so a shared key is never claimed.
+            if (ours && (!hasConflict || other)) return new(true, other);
         }
+        if (ours && !hasConflict) return new(true, false);
         string[] subKeys;
         try { subKeys = key.GetSubKeyNames(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            return false;
+            return new(ours, other);
         }
         foreach (string subKey in subKeys.Take(8))
         {
             using var child = SafeOpen(key, subKey);
-            if (child != null && ValuesReference(child, location, executables, depth + 1, ref checkedValues))
-                return true;
+            if (child == null) continue;
+            var evidence = ValuesEvidence(child, location, executables, conflictLocations, depth + 1, ref checkedValues);
+            ours |= evidence.Ours;
+            other |= evidence.Other;
+            if (ours && (!hasConflict || other)) return new(true, other);
         }
-        return false;
+        return new(ours, other);
+    }
+
+    private static bool ReferencesLocation(string expanded, string location, IReadOnlyList<string> executables)
+    {
+        if (IsWithin(expanded, location)) return true;
+        foreach (string executable in executables)
+            if (expanded.Contains(executable, StringComparison.OrdinalIgnoreCase)) return true;
+        return expanded.StartsWith(location, StringComparison.OrdinalIgnoreCase) &&
+               (expanded.Length == location.Length ||
+                expanded[location.Length] is '\\' or ' ' or '"' or '/' or ',');
     }
 
     private static bool IsWithin(string path, string root)

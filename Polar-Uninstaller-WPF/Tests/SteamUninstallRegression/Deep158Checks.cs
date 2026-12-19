@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
+using Microsoft.Win32;
 using PolarUninstallerWpf;
 using PolarUninstallerWpf.Services;
 
@@ -31,6 +32,7 @@ internal static class Deep158Checks
             await DeepScanAndReporterChecksAsync(root);
             await LifecycleChecksAsync(root);
             await PartialLimitChecksAsync(root);
+            await StageIsolationAndAmbiguityChecksAsync(root);
             await BatchAssessmentChecksAsync(root);
             await BatchIsolationChecksAsync();
             SourceParityChecks();
@@ -599,6 +601,89 @@ internal static class Deep158Checks
         try { await cancelService.ScanWithReportAsync(snapshot, new[] { app }, true, cancelled.Token); }
         catch (OperationCanceledException) { cancelledHonored = true; }
         Check(cancelledHonored, "Cancellation stops the deep scan instead of reporting a fake completion");
+    }
+
+    private static async Task StageIsolationAndAmbiguityChecksAsync(string root)
+    {
+        string fixture = Directory.CreateDirectory(Path.Combine(root, "v159-ambiguous")).FullName;
+        string token = Guid.NewGuid().ToString("N")[..6];
+        string product = "Polar159App" + token;
+        string publisher = "Polar159Vendor" + token;
+        string install = Directory.CreateDirectory(Path.Combine(fixture, "install")).FullName;
+        string otherInstall = Directory.CreateDirectory(Path.Combine(fixture, "other-install")).FullName;
+        File.WriteAllText(Path.Combine(install, "leftover.bin"), "first leftover fixture");
+        File.WriteAllText(Path.Combine(install, "second.bin"), "second leftover fixture");
+        string owned = Directory.CreateDirectory(Path.Combine(fixture, "owned", publisher, product)).FullName;
+        File.WriteAllText(Path.Combine(owned, "data.bin"), "owned fixture data");
+
+        string ourKey = "Software\\" + publisher + "\\" + product;
+        string otherVendor = publisher + "Other";
+        string otherKey = "Software\\" + otherVendor + "\\" + product;
+        string sharedVendor = publisher + "Shared";
+        string sharedKey = "Software\\" + sharedVendor + "\\" + product;
+        string backup = Path.Combine(fixture, "backups");
+        string quarantine = Path.Combine(fixture, "quarantine");
+        try
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(ourKey))
+            {
+                key!.SetValue("InstallPath", install);
+                key.SetValue("Theme", "Dark");
+            }
+            using (var key = Registry.CurrentUser.CreateSubKey(otherKey))
+                key!.SetValue("InstallPath", otherInstall);
+            using (var key = Registry.CurrentUser.CreateSubKey(sharedKey))
+            {
+                key!.SetValue("InstallPath", install);
+                key.SetValue("OtherInstallPath", otherInstall);
+            }
+
+            var program = new InstalledProgram(product, publisher, "1.0", install);
+            var conflicting = new InstalledProgram(product, publisher, "1.0", otherInstall);
+            var inventory = new[] { program, conflicting };
+
+            var captured = RegistryCleanupService.CaptureSettings(program, inventory);
+            Check(captured.Any(target => target.Path.Equals(ourKey, StringComparison.OrdinalIgnoreCase)),
+                "v1.0.159: a shared product name still scans and captures our clearly owned Registry settings");
+            Check(captured.All(target => !target.Path.Equals(otherKey, StringComparison.OrdinalIgnoreCase)) &&
+                  captured.All(target => !target.Path.Equals(sharedKey, StringComparison.OrdinalIgnoreCase)),
+                "v1.0.159: keys referencing the conflicting app or both installations are never claimed");
+
+            var snapshot = new UninstallSnapshot(program, Array.Empty<RegistryLeftover>(), Array.Empty<ShortcutLeftover>(),
+                new[] { new OwnedDataFolder(owned, 18, 0, "Fixture product and publisher evidence") },
+                new[] { Path.Combine(install, "App.exe") });
+            var service = new DeepLeftoverService(backup, new QuarantineService(quarantine),
+                limits: new DeepLeftoverLimits(MaxFiles: 1, MaxDirectories: 50, MaxEntries: 100, MaxHashedFileBytes: 64 * 1024 * 1024));
+            var reporter = new RemovalOperationReporter(program.Name);
+            var scan = await service.ScanWithReportAsync(snapshot, inventory, true, default, reporter);
+            var registryStage = reporter.Snapshot(RemovalStage.Registry);
+            var programStage = reporter.Snapshot(RemovalStage.ProgramFiles);
+            Check(!scan.PartialReasons.Any(reason => reason.Contains("shares the product name", StringComparison.OrdinalIgnoreCase) ||
+                                                       reason.Contains("was skipped", StringComparison.OrdinalIgnoreCase)),
+                "v1.0.159: an ambiguous product name no longer skips or partially completes the Registry or AppData scan");
+            Check(registryStage is { State: RemovalStageState.Completed } &&
+                  programStage is { State: RemovalStageState.Incomplete } &&
+                  registryStage.Message.Contains("settings scan finished", StringComparison.Ordinal) &&
+                  !registryStage.Message.Contains("issues", StringComparison.Ordinal),
+                "v1.0.159: Program Files scan issues no longer mark the Registry stage Incomplete; each stage reports its own result");
+            Check(scan.Candidates.Any(candidate => candidate.Category == "Settings" &&
+                      candidate.Path.Contains("Software\\" + publisher + "\\" + product, StringComparison.OrdinalIgnoreCase) &&
+                      candidate.Classification == DeepLeftoverClass.NeedsReview),
+                "v1.0.159: the Registry settings candidate is still found for a verified removal with a shared product name");
+            var ownedCandidate = scan.Candidates.SingleOrDefault(candidate => candidate.Category == "Owned data" &&
+                candidate.Path.Equals(owned, StringComparison.OrdinalIgnoreCase));
+            Check(ownedCandidate is { Classification: DeepLeftoverClass.NeedsReview } &&
+                  ownedCandidate.Reason.Contains("shares the product name", StringComparison.OrdinalIgnoreCase) &&
+                  ownedCandidate.Reason.Contains("preserved", StringComparison.OrdinalIgnoreCase),
+                "v1.0.159: owned AppData remains visible for explicit review with a preserved note when another app shares the product name");
+        }
+        finally
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree("Software\\" + publisher, false); } catch { }
+            try { Registry.CurrentUser.DeleteSubKeyTree("Software\\" + otherVendor, false); } catch { }
+            try { Registry.CurrentUser.DeleteSubKeyTree("Software\\" + sharedVendor, false); } catch { }
+            try { Directory.Delete(fixture, true); } catch { }
+        }
     }
 
     private static async Task BatchAssessmentChecksAsync(string root)

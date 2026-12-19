@@ -114,7 +114,7 @@ public sealed class OperationLiveWindow : Window
     private TextBlock? overallLine;
     private TextBlock? stageBarTitle;
     private TextBlock? stageBarNote;
-    private Border? permanentNoticeRow;
+    private Border? coverageSection;
     private Button? showDetailsButton;
     private Button? expandAllButton;
     private Button? closeButton;
@@ -155,7 +155,7 @@ public sealed class OperationLiveWindow : Window
     public TextBlock? StageBarTitleText => stageBarTitle;
     public TextBlock? StageBarNoteText => stageBarNote;
     public IReadOnlyList<Border> LedgerCards => ledgerCards;
-    public Border? PermanentNoticeRow => permanentNoticeRow;
+    public Border? CoverageSection => coverageSection;
     public Button? ShowDetailsButton => showDetailsButton;
     public Button? ExpandAllButton => expandAllButton;
     public IReadOnlyList<LiveStageCard> StageCards => stageCards;
@@ -709,10 +709,10 @@ public sealed class OperationLiveWindow : Window
         RefreshView();
     }
 
-    private void ShowPermanentDetails()
+    private void ShowCoverageDetails()
     {
         if (currentView == null) return;
-        foreach (var target in currentView.Ledger.PermanentTargets)
+        foreach (var target in currentView.Ledger.CoverageTargets)
         {
             var visible = RemovalSummaryStages.StageFor(target);
             var stageView = currentView.Stages.FirstOrDefault(stage => stage.Stage == visible);
@@ -771,7 +771,7 @@ public sealed class OperationLiveWindow : Window
         programCard = null;
         stageBarTitle = null;
         stageBarNote = null;
-        permanentNoticeRow = null;
+        coverageSection = null;
         showDetailsButton = null;
         expandAllButton = null;
         closeButton = null;
@@ -1348,58 +1348,90 @@ public sealed class OperationLiveWindow : Window
         }
         section.Children.Add(grid);
 
-        if (ledger.ShowPermanentRow)
+        if (ledger.ShowCoverage)
         {
-            Color warning = palette.Warning;
-            Color warningTint = palette.WarningTint;
-            var noticeGrid = new Grid();
-            noticeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            noticeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            noticeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var icon = MakeIcon("alert", 17, warning);
+            Color neutral = palette.TextMuted;
+            var coverageStack = new StackPanel();
+            var headerGrid = new Grid();
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var icon = MakeIcon("checklist", 17, neutral);
             icon.VerticalAlignment = VerticalAlignment.Center;
             icon.Margin = TrailingGap(8);
             Grid.SetColumn(icon, 0);
-            noticeGrid.Children.Add(icon);
-            var noticeText = DirectionTextBlock(string.Join(" · ", ledger.PermanentNotices), 13.5,
-                FontWeights.SemiBold, warning, 1.6);
-            noticeText.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(noticeText, 1);
-            noticeGrid.Children.Add(noticeText);
-
-            var linkLabel = new TextBlock
+            headerGrid.Children.Add(icon);
+            var label = DirectionTextBlock(ledger.CoverageLabel, 13, FontWeights.SemiBold, neutral, 1.6);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetAutomationId(label, "OpCoverageLabel");
+            Grid.SetColumn(label, 1);
+            headerGrid.Children.Add(label);
+            if (ledger.CoverageTargets.Count > 0)
             {
-                Text = L(arabic, "Show details", "اعرض التفاصيل"),
-                FontSize = 13.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = B(palette.Accent),
-                TextDecorations = TextDecorations.Underline,
-                TextWrapping = TextWrapping.Wrap
-            };
-            var link = MakeButton(linkLabel, "OpShowDetailsLink",
-                L(arabic, "Show details of the check that was not run", "اعرض تفاصيل الفحص الذي لم يُنفَّذ"),
-                UiRadii.ButtonRadius, 40, new Thickness(10, 4, 10, 4),
-                Colors.Transparent, palette.Accent, Colors.Transparent, palette.AccentTint, palette.ToneBorder(OperationTone.Info),
-                palette.Accent, ShowPermanentDetails, stretchContent: false, borderThickness: 0);
-            link.VerticalAlignment = VerticalAlignment.Center;
-            link.Margin = LeadingMargin(12);
-            Grid.SetColumn(link, 2);
-            noticeGrid.Children.Add(link);
-            showDetailsButton = link;
+                var linkLabel = new TextBlock
+                {
+                    Text = L(arabic, "Show details", "اعرض التفاصيل"),
+                    FontSize = 13.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = B(palette.Accent),
+                    TextDecorations = TextDecorations.Underline,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                var link = MakeButton(linkLabel, "OpShowDetailsLink",
+                    L(arabic, "Show details of the coverage checks", "اعرض تفاصيل فحوص التغطية"),
+                    UiRadii.ButtonRadius, 40, new Thickness(10, 4, 10, 4),
+                    Colors.Transparent, palette.Accent, Colors.Transparent, palette.AccentTint, palette.ToneBorder(OperationTone.Info),
+                    palette.Accent, ShowCoverageDetails, stretchContent: false, borderThickness: 0);
+                link.VerticalAlignment = VerticalAlignment.Center;
+                link.Margin = LeadingMargin(12);
+                Grid.SetColumn(link, 2);
+                headerGrid.Children.Add(link);
+                showDetailsButton = link;
+            }
+            coverageStack.Children.Add(headerGrid);
 
-            var notice = new Border
+            var heading = DirectionTextBlock(ledger.CoverageHeading, 15, FontWeights.SemiBold, palette.Text, 1.5);
+            heading.Margin = new Thickness(0, 6, 0, 0);
+            AutomationProperties.SetAutomationId(heading, "OpCoverageHeading");
+            coverageStack.Children.Add(heading);
+            var body = BodyText(ledger.CoverageBody, 13, 1.65, palette.TextMuted);
+            body.Margin = new Thickness(0, 2, 0, 0);
+            coverageStack.Children.Add(body);
+
+            var itemStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            foreach (string item in ledger.CoverageItems)
+            {
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var bulletIcon = MakeIcon("minus", 14, neutral);
+                bulletIcon.VerticalAlignment = VerticalAlignment.Top;
+                bulletIcon.Margin = new Thickness(0, 4, 0, 0);
+                Grid.SetColumn(bulletIcon, 0);
+                row.Children.Add(bulletIcon);
+                row.Children.Add(new Border { Width = 8 });
+                var itemText = BodyText(item, 13, 1.65, palette.Text);
+                Grid.SetColumn(itemText, 2);
+                row.Children.Add(itemText);
+                row.Margin = new Thickness(0, itemStack.Children.Count == 0 ? 0 : 4, 0, 0);
+                itemStack.Children.Add(row);
+            }
+            coverageStack.Children.Add(itemStack);
+
+            var coverage = new Border
             {
                 CornerRadius = UiRadii.NoticeRadius,
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(14, 10, 14, 10),
-                Background = B(warningTint),
-                BorderBrush = B(palette.ToneBorder(OperationTone.Warning)),
-                Margin = new Thickness(0, 12, 0, 0),
-                Child = noticeGrid
+                Padding = new Thickness(16, 12, 16, 12),
+                Background = B(palette.SurfaceSubtle),
+                BorderBrush = B(palette.Border),
+                Margin = new Thickness(0, 14, 0, 0),
+                Child = coverageStack
             };
-            AutomationProperties.SetAutomationId(notice, "OpPermanentNotice");
-            permanentNoticeRow = notice;
-            section.Children.Add(notice);
+            AutomationProperties.SetAutomationId(coverage, "OpCoverage");
+            coverageSection = coverage;
+            section.Children.Add(coverage);
         }
         return section;
     }

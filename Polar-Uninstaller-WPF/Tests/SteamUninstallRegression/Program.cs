@@ -2061,9 +2061,18 @@ try
         Path.Combine(registryFixture, "PolarFixtureApp.exe"), null, "", "Windows", "");
     Check(RegistryCleanupService.CaptureSettings(fixtureProgram with { Location = "" }).Count == 0,
         "Settings keys are never captured without a verified installation path");
-    Check(RegistryCleanupService.CaptureSettings(fixtureProgram,
-            new[] { fixtureProgram, fixtureProgram with { Location = @"C:\Other\PolarFixtureApp" } }).Count == 0,
-        "An ambiguous product name blocks settings-key ownership");
+    string otherVendor = registryVendor + "Other";
+    string otherKeyPath = "Software\\" + otherVendor + "\\PolarFixtureApp";
+    using (var otherKey = Registry.CurrentUser.CreateSubKey(otherKeyPath))
+        otherKey!.SetValue("InstallPath", @"C:\Other\PolarFixtureApp");
+    var otherFixture = fixtureProgram with { Location = @"C:\Other\PolarFixtureApp" };
+    var sharedProductTargets = RegistryCleanupService.CaptureSettings(fixtureProgram, new[] { fixtureProgram, otherFixture });
+    Check(sharedProductTargets.Any(target => target.Path.Equals(settingsKeyPath, StringComparison.OrdinalIgnoreCase)),
+        "A shared product name does not block a key whose values reference this verified installation");
+    Check(sharedProductTargets.All(target => !target.Path.Equals(otherKeyPath, StringComparison.OrdinalIgnoreCase)),
+        "A key whose values reference the conflicting installation is never captured for the other product");
+    try { Registry.CurrentUser.DeleteSubKeyTree(otherKeyPath, false); } catch { }
+    try { Registry.CurrentUser.DeleteSubKeyTree("Software\\" + otherVendor, false); } catch { }
 
     var settingsTargets = RegistryCleanupService.CaptureSettings(fixtureProgram);
     var settingsTarget = settingsTargets.FirstOrDefault(t => t.Path.Equals(settingsKeyPath, StringComparison.OrdinalIgnoreCase));

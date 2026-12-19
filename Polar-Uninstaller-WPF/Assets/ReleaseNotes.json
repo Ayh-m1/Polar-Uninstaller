@@ -1,5 +1,20 @@
 ﻿[
   {
+    "version": "1.0.159",
+    "en": [
+      "Fixes: The Registry check now actually scans and finishes for every verified removal, including when another installed application shares the product name; unrelated keys are left alone instead of skipping the whole check.",
+      "Fixes: AppData/ProgramData and Program Files scan issues no longer mark the Registry check as incomplete; each stage now reports its own result separately.",
+      "New Features: Removed programs now show a clear green success result in the Removal operation window whenever removal is verified, even if some checks are not required for the route or not supported in this build.",
+      "Improvements: Not-required and unsupported checks no longer appear as warnings or as incomplete checks in the summary; they are listed quietly under Coverage in the details and do not change the result."
+    ],
+    "ar": [
+      "إصلاحات: فحص Registry الآن يُنفَّذ فعليًا ويكتمل لكل إزالة متحقق منها، بما في ذلك عند وجود تطبيق آخر مثبت يشارك اسم المنتج؛ وتُترك المفاتيح غير المرتبطة به دون مساس بدل تخطي الفحص كله.",
+      "إصلاحات: لم تعد مشكلات فحص AppData/ProgramData وملفات البرنامج تجعل فحص Registry يظهر غير مكتمل؛ فكل مرحلة تعرض نتيجتها الخاصة بشكل منفصل.",
+      "ميزات جديدة: تعرض البرامج المُزالة الآن نتيجة نجاح خضراء واضحة في نافذة عملية الإزالة كلما تم التحقق من الإزالة، حتى لو كانت بعض الفحوص غير مطلوبة لهذه الطريقة أو غير مدعومة في هذا الإصدار.",
+      "تحسينات: الفحوص غير المطلوبة وغير المدعومة لم تعد تظهر كتحذيرات أو كفحوص غير مكتملة في الملخص؛ بل تُعرض بهدوء ضمن قسم التغطية في التفاصيل ولا تغيّر النتيجة."
+    ]
+  },
+  {
     "version": "1.0.158",
     "en": [
       "Fixes: All major launchers (Epic, Ubisoft, Rockstar, Battle.net, Riot, EA) now discover installed games from Windows ARP registry records using verified product identifiers, not just display names.",

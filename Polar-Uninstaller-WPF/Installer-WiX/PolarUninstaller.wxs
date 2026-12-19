@@ -4,8 +4,8 @@
 
   Build (from the repository root):
     wix build Polar-Uninstaller-WPF/Installer-WiX/PolarUninstaller.wxs -arch x64 ^
-      -d Version=1.0.158 -d SourceExe=<path to PolarUninstaller.exe> ^
-      -o PolarUninstaller-Setup-v1.0.158.msi
+      -d Version=1.0.159 -d SourceExe=<path to PolarUninstaller.exe> ^
+      -o PolarUninstaller-Setup-v1.0.159.msi
 
   The MSI installs the same files and the same per-machine location as the
   NSIS setup so either installer can replace the other. It is still subject

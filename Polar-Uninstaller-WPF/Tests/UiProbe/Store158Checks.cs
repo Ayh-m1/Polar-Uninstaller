@@ -46,24 +46,26 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.0.158" && english?.Version == "1.0.158" && arabic?.Version == "1.0.158" &&
-              english?.Entries.Count == 14 && arabic?.Entries.Count == 14,
-            "Version is v1.0.158 and both bilingual release-note entries are embedded");
-        Check(!UpdateNoticeService.ShouldShow("1.0.157", "1.0.158", true) &&
-              !UpdateNoticeService.ShouldShow(null, "1.0.158", true) &&
+        Check(AppInfo.Version == "1.0.159" && english?.Version == "1.0.159" && arabic?.Version == "1.0.159" &&
+              english?.Entries.Count == 4 && arabic?.Entries.Count == 4,
+            "Version is v1.0.159 and both bilingual release-note entries are embedded");
+        Check(!UpdateNoticeService.ShouldShow("1.0.158", "1.0.159", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.0.159", true) &&
               UpdateNoticeService.ShouldShow("1.0.155", "1.0.156", true),
-            "The one-time important update notice is suppressed for v1.0.158 only");
-        Check(english?.Entries.Any(entry => entry.Contains("Microsoft Store", StringComparison.Ordinal) &&
+            "The one-time important update notice is suppressed for v1.0.159 only");
+        var storeEnglish = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(false), "1.0.158");
+        var storeArabic = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(true), "1.0.158");
+        Check(storeEnglish?.Entries.Any(entry => entry.Contains("Microsoft Store", StringComparison.Ordinal) &&
                   entry.Contains("Roblox", StringComparison.Ordinal) && entry.Contains("osu!", StringComparison.Ordinal)) == true &&
-              english?.Entries.Any(entry => entry.Contains("Claude", StringComparison.Ordinal) &&
+              storeEnglish?.Entries.Any(entry => entry.Contains("Claude", StringComparison.Ordinal) &&
                   entry.Contains("removed together", StringComparison.Ordinal)) == true &&
-              arabic?.Entries.Any(entry => entry.Contains("Microsoft Store", StringComparison.Ordinal) &&
+              storeArabic?.Entries.Any(entry => entry.Contains("Microsoft Store", StringComparison.Ordinal) &&
                   entry.Contains("Roblox", StringComparison.Ordinal) && entry.Contains("osu!", StringComparison.Ordinal)) == true &&
-              arabic?.Entries.Any(entry => entry.Contains("Claude", StringComparison.Ordinal) &&
+              storeArabic?.Entries.Any(entry => entry.Contains("Claude", StringComparison.Ordinal) &&
                   entry.Contains("مدخل واحد", StringComparison.Ordinal)) == true &&
-              english?.Entries.Any(entry => entry.Contains("closes the app automatically", StringComparison.Ordinal)) == true &&
-              arabic?.Entries.Any(entry => entry.Contains("يغلق Polar التطبيق تلقائيًا", StringComparison.Ordinal)) == true,
-            "Both release notes document Microsoft Store support, duplicate-product grouping and automatic app closing");
+              storeEnglish?.Entries.Any(entry => entry.Contains("closes the app automatically", StringComparison.Ordinal)) == true &&
+              storeArabic?.Entries.Any(entry => entry.Contains("يغلق Polar التطبيق تلقائيًا", StringComparison.Ordinal)) == true,
+            "The v1.0.158 release notes document Microsoft Store support, duplicate-product grouping and automatic app closing");
     }
 
     private static void Identity158Checks()
