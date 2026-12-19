@@ -35,6 +35,9 @@ public static class SmartUninstallSelectionService
                     ? new(UninstallMethod.Unavailable, "No verified game uninstall route is available. Direct deletion is blocked to protect launcher records, shared files and saves.", "لا يتوفر مسار إزالة متحقق منه لهذه اللعبة. الحذف المباشر محظور لحماية سجلات اللانشر والملفات المشتركة والحفظ.")
                     : new(UninstallMethod.Games, route.DetailEn, route.DetailAr, route);
             }
+            if (StorePackageService.IsStorePackage(program))
+                return new(UninstallMethod.Deep, "Microsoft Store app: Deep Uninstall removes this exact installed package through Windows package management, then verifies it is gone. Files outside the package are preserved.",
+                    "تطبيق Microsoft Store: تُزيل الإزالة العميقة هذه الحزمة المثبتة تحديدًا عبر إدارة حزم Windows ثم تتحقق من زوالها. تُحفظ الملفات خارج الحزمة.");
             if (BrokenRegistrationService.IsBroken(program))
                 return new(UninstallMethod.Deep, "The registered uninstaller and the installation payload are missing. Deep Uninstall backs up and removes this exact uninstall registration without deleting any file.",
                     "مزيل التثبيت المسجل وملفات التثبيت مفقودة. تنسخ الإزالة العميقة تسجيل إلغاء التثبيت المطابق احتياطيًا وتزيله دون حذف أي ملف.");
@@ -61,6 +64,10 @@ public static class SmartUninstallSelectionService
     {
         string id = game.Identifier ?? "";
         if (!GameClassificationService.IsGame(game) || InventoryMerger.NormalizePath(game.Location).Length == 0) return null;
+        if (StorePackageService.IsStorePackage(game))
+            return new(StorePackageService.DirectGameTarget, Array.Empty<string>(), false,
+                "Microsoft Store game: Polar removes this exact installed package through Windows package management, then verifies it is gone. Personal files and saves outside the package are preserved.",
+                "لعبة Microsoft Store: يزيل Polar هذه الحزمة المثبتة تحديدًا عبر إدارة حزم Windows ثم يتحقق من زوالها. تُحفظ الملفات الشخصية وبيانات الحفظ خارج الحزمة.");
         if(LauncherRemovalCoordinator.Supports(game))
         {
             var native=LauncherGameCommands.Resolve(game);if(native!=null)return native;

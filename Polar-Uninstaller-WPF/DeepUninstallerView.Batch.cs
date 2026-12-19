@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -24,6 +26,179 @@ public partial class DeepUninstallerView
         for(int i=0;i<english.Count;i++)
             activity.WriteBilingual(report.Severity,english[i],i<translation.Count?translation[i]:english[i]);
     }
+
+    // --- Live operation visibility (real engine events only) ---------------
+
+    private RemovalOperationReporter CreateReporter(string programName)
+    {
+        var reporter=new RemovalOperationReporter(programName);
+        var logged=new Dictionary<RemovalStage,RemovalStageState>();
+        reporter.Updated+=snapshot=>
+        {
+            stageSink?.Invoke(snapshot);
+            // Live-window snapshots may arrive for every processed item. Only
+            // the first Running report of a stage and real terminal state
+            // changes are written to the Activity Log so progress updates never
+            // flood it.
+            bool log;
+            lock(logged)
+            {
+                if(snapshot.State==RemovalStageState.Running)
+                {
+                    log=!logged.ContainsKey(snapshot.Stage);
+                    if(log)logged[snapshot.Stage]=snapshot.State;
+                }
+                else
+                {
+                    log=!logged.TryGetValue(snapshot.Stage,out var previous)||previous!=snapshot.State;
+                    logged[snapshot.Stage]=snapshot.State;
+                }
+            }
+            if(Dispatcher.HasShutdownStarted||Dispatcher.HasShutdownFinished)return;
+            _=Dispatcher.InvokeAsync(() =>
+            {
+                string line=RemovalStageText.Line(snapshot,arabic);
+                if(log)
+                {
+                    string severity=snapshot.State is RemovalStageState.Failed or RemovalStageState.Incomplete or RemovalStageState.Unsupported?"WARNING":"INFO";
+                    activity.Write(severity,line);
+                }
+                if(snapshot.State==RemovalStageState.Running)SetStatus(_=>line);
+            });
+        };
+        return reporter;
+    }
+
+    private bool CanCancelLiveOperation() => monitorCancellation == null &&
+        (batchActive ? batchCancellation is { IsCancellationRequested: false }
+                     : directCancellation is { IsCancellationRequested: false });
+
+    private void RequestCancelLiveOperation()
+    {
+        if(batchActive){batchCancellation?.Cancel();SetRemovalControl(true);return;}
+        directCancellation?.Cancel();
+    }
+
+    private void EnsureLiveWindow(string programName)
+    {
+        if(liveWindow!=null||batchActive)return;
+        var owner=Window.GetWindow(this);
+        if(owner==null)return;
+        try
+        {
+            var liveInfo=(List.ItemsSource as IEnumerable<ProgramCard>)?
+                .FirstOrDefault(card=>string.Equals(card.Name,programName,StringComparison.OrdinalIgnoreCase))?.Program;
+            var window=new OperationLiveWindow(arabic,
+                arabic?"عملية الإزالة — "+programName:"Removal operation — "+programName,
+                new[]{programName},owner,
+                englishTitle:"Removal operation — "+programName,
+                arabicTitle:"عملية الإزالة — "+programName,
+                installedPrograms:liveInfo==null?null:new[]{liveInfo},
+                canCancel:CanCancelLiveOperation,cancelRequested:RequestCancelLiveOperation);
+            liveWindow=window;stageSink=snapshot=>window.Update(snapshot);
+            window.Show();
+        }
+        catch(Exception ex) when(ex is InvalidOperationException or IOException or Win32Exception)
+        {
+            liveWindow=null;stageSink=null;CrashDiagnostics.Record("Live operation window",ex);
+        }
+    }
+
+    private void FinishLiveProgram(ProgramCard card,BatchItemOutcome outcome,string? detail=null)
+    {
+        // Close the real operation lifecycle before building the summary or
+        // finishing the live window. This guarantees that no stage can remain
+        // Running and every stage has an explicit terminal state with a reason.
+        activeReporter?.FinalizeLifecycle(outcome,detail);
+        var window=liveWindow;
+        if(window==null)return;
+        var summary=BuildFinalSummary(activeReporter,outcome,detail,lastLeftoverResult,
+            lastUninstallReport,lastQuarantinedItems,lastVerificationDetail,
+            lastVerificationDetailEnglish,lastVerificationDetailArabic,lastStoreLeftoverScan);
+        string? liveDetail=detail;
+        if(string.IsNullOrEmpty(liveDetail)&&(removalCancelObserved||batchCancellation?.IsCancellationRequested==true))
+            liveDetail=arabic?"أُلغيت العملية بناءً على طلب المستخدم.":"Operation cancelled at the user's request.";
+        window.FinishProgram(card.Name,outcome,liveDetail,summary);
+        removalCancelObserved=false;
+    }
+
+    private RemovalFinalSummary BuildFinalSummary(RemovalOperationReporter? reporter,BatchItemOutcome outcome,
+        string? detail,DeepLeftoverResult? leftover,UninstallReport? report,int quarantined,string? verificationDetail,
+        string? verificationDetailEnglish,string? verificationDetailArabic,StoreLeftoverScan? storeScan=null)
+    {
+        var snapshots=reporter?.Snapshots()??Array.Empty<RemovalStageSnapshot>();
+        int totalStages=RemovalStages.Checklist.Count;
+        int completedStages=RemovalStages.Checklist.Count(stage=>
+            snapshots.Any(snapshot=>snapshot.Stage==stage&&snapshot.State==RemovalStageState.Completed));
+        long snapshotWarnings=snapshots.Sum(snapshot=>snapshot.Warnings);
+        long snapshotErrors=snapshots.Sum(snapshot=>snapshot.Errors);
+        int warnings=(int)Math.Min(int.MaxValue,Math.Max(snapshotWarnings,
+            (long)(leftover?.Skipped??0)+(leftover?.ProtectedExcluded??0)));
+        int errors=(int)Math.Min(int.MaxValue,Math.Max(snapshotErrors,(long)(leftover?.Failed??0)));
+        var incomplete=new List<string>();
+        void AddIncomplete(string? value)
+        {
+            if(string.IsNullOrWhiteSpace(value))return;
+            string text=value!.Trim();
+            if(!incomplete.Contains(text,StringComparer.OrdinalIgnoreCase))incomplete.Add(text);
+        }
+        if(leftover?.Partial==true)
+            foreach(string reason in leftover.PartialReasons)AddIncomplete(reason);
+        if(storeScan?.Partial==true)
+            foreach(string reason in storeScan.PartialReasons)AddIncomplete(reason);
+        foreach(var snapshot in snapshots.Where(snapshot=>snapshot.State is RemovalStageState.Incomplete
+                     or RemovalStageState.Failed or RemovalStageState.Unsupported
+                     or RemovalStageState.Partial or RemovalStageState.NotCompleted))
+            AddIncomplete(snapshot.Message);
+        if(report?.Outcome is UninstallOutcome.VerificationIncomplete or UninstallOutcome.UninstallFailed)
+            AddIncomplete(report.Detail);
+        if(outcome is BatchItemOutcome.Manual or BatchItemOutcome.Failed)AddIncomplete(detail);
+        bool verified=outcome==BatchItemOutcome.Succeeded&&
+            report?.Outcome is not (UninstallOutcome.VerificationIncomplete or UninstallOutcome.UninstallFailed);
+        string VerificationLine(bool lang)
+        {
+            if(outcome==BatchItemOutcome.Skipped)
+                return BidiText.Localize(lang,"Not verified — skipped","لم يتم التحقق — تم تخطي البرنامج")+
+                       (string.IsNullOrWhiteSpace(detail)?"":" · "+detail);
+            string? recorded=lang?verificationDetailArabic:verificationDetailEnglish;
+            if(!string.IsNullOrWhiteSpace(recorded))return recorded!;
+            if(report!=null)return report.Summary(lang);
+            return outcome==BatchItemOutcome.Succeeded?BidiText.Localize(lang,"Removal completed","اكتملت الإزالة")
+                : outcome==BatchItemOutcome.Manual?BidiText.Localize(lang,"Verification incomplete; manual action may be required","التحقق غير مكتمل؛ قد يلزم إجراء يدوي")
+                : BidiText.Localize(lang,"Verification failed","فشل التحقق");
+        }
+        string verification=VerificationLine(arabic);
+        string verificationEnglish=VerificationLine(false);
+        string verificationArabic=VerificationLine(true);
+        return new RemovalFinalSummary(outcome,verified,completedStages,totalStages,
+            Math.Max(0,quarantined),leftover?.ProtectedExcluded??storeScan?.ProtectedPreserved??0,
+            leftover?.NeedsReview??storeScan?.UncertainPreserved??0,
+            warnings,errors,incomplete,verification,verificationEnglish,verificationArabic);
+    }
+
+    private void FinishLiveWindow(string? summary=null,string? alternateSummary=null)
+    {
+        var window=liveWindow;
+        liveWindow=null;stageSink=null;
+        if(window==null)return;
+        string text=(summary??Status.Text).Trim();
+        if(text.Length==0)text=arabic?"انتهت العملية.":"Operation finished.";
+        window.FinishBatch(text,alternateSummary);
+    }
+
+    private void OpenQuarantine()
+    {
+        var owner=Window.GetWindow(this);
+        var window=new QuarantineWindow(arabic,quarantine);
+        if(owner!=null)window.Owner=owner;
+        window.ShowDialog();
+        if(window.RestoredAny)
+        {
+            activity.WriteBilingual("INFO","Restored one or more items from Polar Quarantine.","استُعيد عنصر أو أكثر من حجر Polar.");
+            SetStatus("Restored quarantined item(s). Refresh the folder view if needed.","استُعيدت العناصر المحجورة. حدّث عرض المجلد إذا لزم.");
+        }
+    }
+
     private string kindFilter="all";
     private ComboBox? kindSelector;
     private (int Index,int Total,string Name,bool Shared)? batchProgress;
@@ -85,32 +260,156 @@ public partial class DeepUninstallerView
         if(shared) activity.WriteBilingual("WARNING",BrowserText.Get("DeepSharedWarning",false),BrowserText.Get("DeepSharedWarning",true));
         try
         {
+            var records=(List.ItemsSource as IEnumerable<ProgramCard>??Array.Empty<ProgramCard>()).Select(c=>c.Program).ToArray();
+            // 1) One read-only pre-assessment for the unified batch review. It
+            // uses the same capture, plan and data policy as single removal.
+            SetStatus("Assessing selected programs and deep-removal scope…","جارٍ تقييم البرامج المحددة ونطاق الإزالة العميقة…");
+            activity.WriteBilingual("INFO",
+                $"Polar Batch Deep Removal: {selected.Length} selected program(s); read-only deep assessment started.",
+                $"الإزالة العميقة الجماعية من Polar: {DisplayFormat.Isolate(DisplayFormat.Number(selected.Length))} برنامجًا محددًا؛ بدأ التقييم العميق للقراءة فقط.");
+            var assessments=await Task.Run(async()=>
+            {
+                var list=new List<DeepAssessmentItem>(selected.Length);
+                foreach(var card in selected)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    list.Add(await BatchDeepAssessmentService.AssessAsync(card.Program,records,deep,stop.Token,arabic));
+                }
+                return list;
+            },stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            var owner=Window.GetWindow(this);
+            if(owner!=null)
+            {
+                // One read-only initial confirmation for the whole batch. There
+                // is no per-program or per-leftover checkbox in this window:
+                // only verified Confirmed leftovers are processed automatically
+                // during the live operation; uncertain and protected items are
+                // always preserved.
+                var confirmWindow=new BatchRemovalWindow(arabic,assessments,deep){Owner=owner};
+                bool approved=confirmWindow.ShowDialog()==true;
+                if(!approved)
+                {
+                    activity.WriteBilingual("INFO","Polar Batch Deep Removal was cancelled at the initial confirmation; nothing was removed.","أُلغيت الإزالة العميقة الجماعية عند التأكيد الأولي؛ لم يُحذف شيء.");
+                    SetStatus("Batch removal cancelled; nothing was removed.","أُلغيت الإزالة الجماعية؛ لم يُحذف شيء.");
+                    return;
+                }
+                activity.WriteBilingual("INFO",confirmWindow.SummaryText,confirmWindow.SummaryText);
+                activity.WriteBilingual("INFO",
+                    $"Batch deep removal confirmed: {selected.Length} selected program(s); verified Confirmed leftovers run automatically, while uncertain and protected items are preserved automatically.",
+                    $"تم تأكيد الإزالة العميقة الجماعية: {DisplayFormat.Isolate(DisplayFormat.Number(selected.Length))} برنامجًا محددًا؛ تُعالج البقايا المؤكدة والمتحقق منها تلقائيًا، بينما تُحفظ العناصر غير المؤكدة والمحمية تلقائيًا.");
+            }
+            else
+            {
+                activity.WriteBilingual("WARNING","No interactive window is attached; batch runs automatically against verified leftovers only.","لا توجد نافذة تفاعلية مرتبطة؛ تُنفذ الدفعة تلقائيًا على البقايا المتحقق منها فقط.");
+            }
+
+            // 2) One live window reports real engine stage events per program.
+            if(owner!=null)
+            {
+                try
+                {
+                    var live=new OperationLiveWindow(arabic,
+                        arabic?"الإزالة العميقة الجماعية — التنفيذ المباشر":"Polar Batch Deep Removal — live operation",
+                        selected.Select(c=>c.Name).ToArray(),owner,
+                        englishTitle:"Polar Batch Deep Removal — live operation",
+                        arabicTitle:"الإزالة العميقة الجماعية — التنفيذ المباشر",
+                        installedPrograms:selected.Select(c=>c.Program).ToArray(),
+                        canCancel:CanCancelLiveOperation,cancelRequested:RequestCancelLiveOperation);
+                    liveWindow=live;stageSink=snapshot=>live.Update(snapshot);
+                    live.Show();
+                }
+                catch(Exception ex) when(ex is InvalidOperationException or IOException or Win32Exception)
+                { liveWindow=null;stageSink=null;CrashDiagnostics.Record("Batch live window",ex); }
+            }
+
+            // 3) Sequential automatic removal with failure isolation. Each
+            // program uses the exact same verified engine; no leftover approval
+            // dialog appears between programs. Confirmed leftovers are handled
+            // automatically and uncertain/protected items stay untouched.
             var result=await UninstallBatchService.RunAsync(selected,async(card,token)=>
             {
                 token.ThrowIfCancellationRequested();operationOutcome=BatchItemOutcome.Failed;
-                var records=(List.ItemsSource as IEnumerable<ProgramCard>??Array.Empty<ProgramCard>()).Select(c=>c.Program).ToArray();
-                var decision=await Task.Run(()=>SmartUninstallSelectionService.Evaluate(card.Program,records),token);
-                if(deep?!decision.DeepEnabled:!decision.GamesEnabled)
-                {activity.Write("INFO",L("Skipped: ","تُجاوز: ")+DisplayFormat.Isolate(card.Name)+" · "+decision.Explanation(arabic));return BatchItemOutcome.Skipped;}
-                await Uninstall(deep,card);
-                if(monitorTask is {} monitoring)await monitoring;
-                activity.WriteBilingual(operationOutcome==BatchItemOutcome.Succeeded?"INFO":"WARNING",
-                    BrowserText.Get(BatchOutcomeKey(operationOutcome),false,card.Name),BrowserText.Get(BatchOutcomeKey(operationOutcome),true,card.Name));
-                return operationOutcome;
+                try
+                {
+                    var decision=await Task.Run(()=>SmartUninstallSelectionService.Evaluate(card.Program,records),token);
+                    if(deep?!decision.DeepEnabled:!decision.GamesEnabled)
+                    {
+                        operationOutcome=BatchItemOutcome.Skipped;
+                        SetVerificationDetail(decision.Explanation(false),decision.Explanation(true));
+                        activity.Write("INFO",L("Skipped: ","تُجاوز: ")+DisplayFormat.Isolate(card.Name)+" · "+decision.Explanation(arabic));
+                        FinishLiveProgram(card,BatchItemOutcome.Skipped,decision.Explanation(arabic));
+                        return BatchItemOutcome.Skipped;
+                    }
+                    await Uninstall(deep,card);
+                    if(monitorTask is {} monitoring)await monitoring;
+                    FinishLiveProgram(card,operationOutcome);
+                    activity.WriteBilingual(operationOutcome==BatchItemOutcome.Succeeded?"INFO":"WARNING",
+                        BrowserText.Get(BatchOutcomeKey(operationOutcome),false,card.Name),BrowserText.Get(BatchOutcomeKey(operationOutcome),true,card.Name));
+                    return operationOutcome;
+                }
+                catch(Exception ex) when(ex is not OperationCanceledException)
+                {
+                    operationOutcome=BatchItemOutcome.Failed;
+                    FinishLiveProgram(card,BatchItemOutcome.Failed,ex.GetType().Name);
+                    throw;
+                }
             },cancellation.Token,(index,total)=>
             {
-                batchProgress=(index,total,selected[index-1].Name,shared);
+                var current=selected[index-1];
+                batchProgress=(index,total,current.Name,shared);
+                activeReporter=null;
+                lastLeftoverResult=null;lastStoreLeftoverScan=null;lastUninstallReport=null;lastQuarantinedItems=0;SetVerificationDetail(null,null);
+                operationOutcome=BatchItemOutcome.Failed;
+                liveWindow?.StartProgram(current.Name,index,total);
                 SetStatus(_=>"");
             },error=>{CrashDiagnostics.Record("Batch removal",error);activity.WriteBilingual("ERROR",
                 BrowserText.Get("DeepBatchFailed",false,batchProgress?.Name??""),BrowserText.Get("DeepBatchFailed",true,batchProgress?.Name??""));},stop.Token);
             batchProgress=null;
+            if(result.Cancelled&&liveWindow!=null)
+            {
+                // Programs that never started because the batch was stopped are
+                // shown as skipped/cancelled in the final per-program summary
+                // instead of remaining "Pending".
+                string cancelledNote=L("Batch cancelled before this program completed or started.","أُلغيت الدفعة قبل اكتمال هذا البرنامج أو بدئه.");
+                foreach(var row in liveWindow.ProgramStates.Where(state=>state.Outcome==null).ToArray())
+                {
+                    var skippedCard=selected.FirstOrDefault(item=>string.Equals(item.Name,row.Name,StringComparison.OrdinalIgnoreCase));
+                    if(skippedCard==null)continue;
+                    var skippedSummary=BuildFinalSummary(null,BatchItemOutcome.Skipped,cancelledNote,null,null,0,null,null,null);
+                    liveWindow.FinishProgram(skippedCard.Name,BatchItemOutcome.Skipped,cancelledNote,skippedSummary);
+                }
+            }
             string Summary(bool lang)=>BrowserText.Get("DeepBatchSummary",lang,result.Succeeded,result.Failed,result.Manual,result.Skipped)+
                 (result.Cancelled?" "+BrowserText.Get("DeepBatchStopped",lang):"");
             SetStatus(Summary);
             activity.WriteBilingual(result.Failed>0||result.Manual>0?"WARNING":"INFO",Summary(false),Summary(true));
+            FinishLiveWindow(Summary(arabic),Summary(!arabic));
         }
-        catch(Exception error){batchProgress=null;CrashDiagnostics.Record("Removal batch",error);SetStatus("Removal stopped. Refresh and review Activity Log.","توقفت الإزالة. حدّث القائمة وراجع سجل النشاط.");activity.Write("ERROR",Status.Text);}
-        finally{batchProgress=null;batchActive=false;batchCancellation=null;SetRemovalControl(false);UpdateActions();}
+        catch(OperationCanceledException)
+        {
+            batchProgress=null;
+            const string cancelEn="Batch removal was cancelled. Completed removals cannot be undone; remaining selections were not processed.";
+            const string cancelAr="أُلغيت الإزالة الجماعية. لا يمكن التراجع عن عمليات الإزالة المكتملة؛ لم تُعالج العناصر المتبقية.";
+            SetStatus(cancelEn,cancelAr);
+            activity.Write("WARNING",Status.Text);
+            FinishLiveWindow(Status.Text,arabic?cancelEn:cancelAr);
+        }
+        catch(Exception error)
+        {
+            batchProgress=null;CrashDiagnostics.Record("Removal batch",error);
+            const string stoppedEn="Removal stopped. Refresh and review Activity Log.";
+            const string stoppedAr="توقفت الإزالة. حدّث القائمة وراجع سجل النشاط.";
+            SetStatus(stoppedEn,stoppedAr);
+            activity.Write("ERROR",Status.Text);
+            FinishLiveWindow(Status.Text,arabic?stoppedEn:stoppedAr);
+        }
+        finally
+        {
+            batchProgress=null;batchActive=false;batchCancellation=null;activeReporter=null;
+            SetRemovalControl(false);UpdateActions();
+            FinishLiveWindow();
+        }
     }
 
     private static string BatchOutcomeKey(BatchItemOutcome outcome) => outcome switch

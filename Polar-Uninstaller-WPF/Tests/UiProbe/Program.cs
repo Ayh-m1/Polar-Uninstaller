@@ -36,6 +36,9 @@ internal static class Program
         if(args.Contains("--caption152")){Environment.ExitCode=Parts146Checks.RunCaption152();return;}
         if(args.Contains("--version154")){Environment.ExitCode=Parts146Checks.RunVersion154();return;}
         if(args.Contains("--version156")){Environment.ExitCode=Parts146Checks.RunVersion156();return;}
+        if(args.Contains("--deep158ui")){Environment.ExitCode=Parts146Checks.RunDeep158Ui();return;}
+        if(args.Contains("--store158")){Environment.ExitCode=Parts146Checks.RunStore158();return;}
+        if(args.Contains("--whatsnew")){Environment.ExitCode=Parts146Checks.RunWhatsNew();return;}
         if(args.Contains("--themes150")){Environment.ExitCode=Parts146Checks.RunThemes150();return;}
         if(args.Contains("--rtl-layout147")){Environment.ExitCode=Parts146Checks.RunRtlLayout147();return;}
         if(args.Contains("--locale147")){Environment.ExitCode=Parts146Checks.RunLocale147();return;}
@@ -61,6 +64,8 @@ internal static class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
 
         string baseDir = Path.Combine(AppContext.BaseDirectory, "fixtures", "polar-uiprobe-" + Guid.NewGuid().ToString("N"));
+        // Keep every default QuarantineService used by UI flows inside this run's fixture.
+        Environment.SetEnvironmentVariable("POLAR_QUARANTINE_ROOT", Path.Combine(baseDir, "quarantine"));
         try
         {
             string folderA = Path.Combine(baseDir, "folder-a");
@@ -234,12 +239,13 @@ internal static class Program
                 Pump(app.Dispatcher);
                 notesHost.UpdateLayout();
 
-                var expander = FindAllVisual<Expander>(notesPage).Single();
-                Check((expander.Header as string) == (arabicNotes ? "عرض جميع التغييرات" : "Show All Changes") && !expander.IsExpanded,
-                    "Show All Changes keeps its localized label and initial state (" + language + ")");
+                string titleText = BrowserText.Get("NotesTitle", arabicNotes);
+                var pageTitle = FindAllVisual<TextBlock>(notesPage).FirstOrDefault(block => block.FontSize == 36 && block.Text == titleText);
+                Check(pageTitle is not null, "The What's New title is localised (" + language + ")");
+                var sectionHeading = FindAllVisual<TextBlock>(notesPage).FirstOrDefault(block => block.FontSize == 24);
+                Check(sectionHeading is not null && sectionHeading.Text.Contains("v" + AppInfo.Version, StringComparison.Ordinal),
+                    "The What's New section heading names the installed version (" + language + ")");
                 var noteTexts = FindAllVisual<TextBlock>(notesPage).Select(block => block.Text).ToList();
-                Check(noteTexts.Contains((arabicNotes ? "ما الجديد في v" : "What's New in v") + AppInfo.Version),
-                    "The What's New heading names the installed version (" + language + ")");
                 Check(!noteTexts.Any(text => text.Contains("Previous Releases", StringComparison.Ordinal) ||
                                              text.Contains("الإصدارات السابقة", StringComparison.Ordinal)),
                     "Previous Releases is absent from the What's New page (" + language + ")");
@@ -247,6 +253,17 @@ internal static class Program
                 var currentNote = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(arabicNotes), AppInfo.Version);
                 Check(currentNote != null && currentNote.Version == AppInfo.Version,
                     "Release notes exist for the installed version (" + language + ")");
+                var cardsPanel = FindAllVisual<Panel>(notesPage).FirstOrDefault(panel =>
+                    System.Windows.Automation.AutomationProperties.GetAutomationId(panel) == "NotesCards");
+                Check(currentNote != null && cardsPanel != null && cardsPanel.Children.Count == currentNote.Changes.Count,
+                    "The change grid contains exactly the installed version's changes (" + language + ")");
+                var toggle = FindAllVisual<Button>(notesPage).FirstOrDefault(button =>
+                    System.Windows.Automation.AutomationProperties.GetAutomationId(button) == "NotesShowAll");
+                var earlierHost = FindAllVisual<StackPanel>(notesPage).FirstOrDefault(panel =>
+                    System.Windows.Automation.AutomationProperties.GetAutomationId(panel) == "NotesEarlier");
+                Check(toggle is not null && toggle.IsEnabled && earlierHost is { Visibility: Visibility.Collapsed }
+                    && FindAllVisual<TextBlock>(toggle).Any(block => block.Text == BrowserText.Get("NotesShowAllChanges", arabicNotes)),
+                    "Show all changes keeps its localized label and starts collapsed (" + language + ")");
 
                 if (Environment.GetEnvironmentVariable("POLAR_UI_SNAPSHOT") == "1")
                 {
@@ -254,11 +271,6 @@ internal static class Program
                     Directory.CreateDirectory(snapshotDir);
                     Snapshot(notesHost, Path.Combine(snapshotDir, arabicNotes ? "whatsnew-ar.png" : "whatsnew-en.png"));
                 }
-
-                expander.IsExpanded = true;
-                var allChanges = (RichTextBox)expander.Content;
-                Check(currentNote != null && allChanges.Document.Blocks.Count == currentNote.Entries.Count,
-                    "The expanded list contains only the installed version's entries (" + language + ")");
                 notesHost.Close();
             }
 
@@ -292,7 +304,7 @@ internal static class Program
                 themedHost.Show();
                 Pump(app.Dispatcher);
                 themedHost.UpdateLayout();
-                var pageTitle = FindAllVisual<TextBlock>(themedPage).FirstOrDefault(block => block.Text == "What's New in Polar?");
+                var pageTitle = FindAllVisual<TextBlock>(themedPage).FirstOrDefault(block => block.FontSize == 36 && block.Text == "What's New in Polar");
                 notesThemeText &= pageTitle?.Foreground is SolidColorBrush titleBrush &&
                                   titleBrush.Color == (Color)ColorConverter.ConvertFromString(theme.Text);
                 themedHost.Close();

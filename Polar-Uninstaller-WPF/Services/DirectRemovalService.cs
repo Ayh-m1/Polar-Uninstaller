@@ -4,6 +4,9 @@ namespace PolarUninstallerWpf.Services;
 public sealed record DirectRemovalResult(int Removed,int Skipped,IReadOnlyList<string> Messages,long Bytes=0)
 {
     public int FoldersRemoved { get; init; }
+    /// <summary>Every removed file is moved into restorable Quarantine, never
+    /// permanently deleted, so this equals the number of quarantined files.</summary>
+    public int Quarantined { get; init; }
 }
 public sealed class DirectRemovalService
 {
@@ -76,12 +79,15 @@ public sealed class DirectRemovalService
         }
         return result;
     }
-    public Task<DirectRemovalResult> RemoveFilesAsync(InstalledProgram program,IReadOnlyList<InstalledProgram> inventory,IProgress<int>? progress,CancellationToken token=default)=>Task.Run(async()=>
+    public Task<DirectRemovalResult> RemoveFilesAsync(InstalledProgram program,IReadOnlyList<InstalledProgram> inventory,IProgress<int>? progress,CancellationToken token=default,
+        QuarantineService? quarantine=null,string? operationId=null)=>Task.Run(async()=>
     {
         await using var changes=new FileChangeCollector();
         token.ThrowIfCancellationRequested();string root=Validate(program,inventory);
         if(RunningProcesses(root).Count>0)throw new IOException("Close the running application before direct removal.");
+        quarantine??=new QuarantineService();
         int removed=0,skipped=0,foldersRemoved=0;long bytes=0;var messages=new List<string>();
+        void Note(string message){if(messages.Count<100)messages.Add(message);}
         var pending=new Stack<string>();var directories=new List<string>();if(Directory.Exists(root))pending.Push(root);
         var clock=System.Diagnostics.Stopwatch.StartNew();
         while(pending.TryPop(out var path))
@@ -90,6 +96,10 @@ public sealed class DirectRemovalService
             try
             {
                 if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0){skipped++;continue;}
+                // Enforce the central data policy on every traversed path. Owned
+                // data folders are not installation roots, so this method used to
+                // delete saves/settings that the engine itself had to preserve.
+                if(RemovalDataPolicy.Preserve(path,root)){skipped++;Note("Preserved personal/settings data: "+path);continue;}
                 directories.Add(path);
                 foreach(var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
                 {
@@ -97,22 +107,35 @@ public sealed class DirectRemovalService
                     try
                     {
                         if((entry.Attributes&FileAttributes.ReparsePoint)!=0){skipped++;continue;}
+                        if(RemovalDataPolicy.Preserve(entry.FullName,root)){skipped++;Note("Preserved personal/settings data: "+entry.FullName);continue;}
                         if(entry is DirectoryInfo child)pending.Push(child.FullName);
                         else
                         {
                             long length=0;
                             try{length=((FileInfo)entry).Length;}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){ }
-                            File.Delete(entry.FullName);BrowserOperationsService.VerifyAbsent(entry.FullName);changes.Add(entry.FullName,length);removed++;bytes+=length;
+                            var moved=await quarantine.QuarantineFileAsync(entry.FullName,"File",program.Name,"Verified application-owned file",operationId,token);
+                            if(!moved.Success){skipped++;Note("Retained (quarantine failed): "+entry.FullName+" ("+moved.Message+")");continue;}
+                            if(File.Exists(entry.FullName))throw new IOException("File remains after quarantine.");
+                            changes.Add(entry.FullName,length);removed++;bytes+=length;
                         }
                     }
-                    catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){skipped++;if(messages.Count<100)messages.Add("Skipped: "+entry.FullName);}
+                    catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){skipped++;Note("Skipped: "+entry.FullName+" ("+RemovalEngine.Reason(ex)+")");}
                     if(clock.ElapsedMilliseconds>=150){progress?.Report(removed);clock.Restart();}
                 }
             }
-            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){skipped++;if(messages.Count<100)messages.Add("Skipped folder: "+path);}
+            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){skipped++;Note("Skipped folder: "+path);}
         }
         foreach(var directory in directories.AsEnumerable().Reverse())
-        {token.ThrowIfCancellationRequested();try{Directory.Delete(directory,false);changes.Add(directory,0,true);foldersRemoved++;}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){skipped++;messages.Add("Skipped folder: "+directory+" ("+RemovalEngine.Reason(ex)+")");}}
-        return new DirectRemovalResult(removed,skipped,messages,bytes){FoldersRemoved=foldersRemoved};
+        {
+            token.ThrowIfCancellationRequested();
+            if(RemovalDataPolicy.Preserve(directory,root)||!Directory.Exists(directory))continue;
+            try
+            {
+                if(Directory.EnumerateFileSystemEntries(directory).Any())continue;
+                Directory.Delete(directory,false);changes.Add(directory,0,true);foldersRemoved++;
+            }
+            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){skipped++;Note("Skipped folder: "+directory+" ("+RemovalEngine.Reason(ex)+")");}
+        }
+        return new DirectRemovalResult(removed,skipped,messages,bytes){FoldersRemoved=foldersRemoved,Quarantined=removed};
     },token);
 }

@@ -6,30 +6,116 @@
       "Fixes: Launcher route resolution now finds verified executable paths for every supported launcher including new install locations under LocalAppData and program files.",
       "Fixes: Uninstall monitoring now checks per-launcher registration state (Ubisoft, Rockstar, Battle.net, GOG, Riot, EA) and refuses confirmation while any authoritative record remains.",
       "Fixes: GOG game identity now validated from goggame-<id>.info metadata next to the game folder, with deduplication guards against duplicate registry entries.",
-      "Fixes: EA game discovery extended to support newer EA app layouts where InstallLocation may be absent but installerdata.xml identity exists next to the install folder."
+      "Fixes: EA game discovery extended to support newer EA app layouts where InstallLocation may be absent but installerdata.xml identity exists next to the install folder.",
+      "New Features: Microsoft Store and Xbox games such as Roblox and osu! are now listed and removed through Windows package management; verified Store games use the Games action, and other Store apps use Deep Uninstall.",
+      "New Features: Store package removal re-validates the exact package identity, manifest and installation folder, refuses removal while the app is running, and confirms the package registration is gone before reporting success.",
+      "Improvements: Hidden framework, resource and helper packages and shared Xbox or Store components are excluded from the app list, and Store packages are never deleted by direct file deletion or leftover cleanup. Personal files and saves outside the package are preserved.",
+      "Fixes: The one-time important update notice is not shown after upgrading to v1.0.158.",
+      "Improvements: Multiple Microsoft Store packages that represent the same product, such as old and new Claude or Roblox packages, are shown as one entry and removed together.",
+      "Fixes: Removing a running Microsoft Store app no longer stops with a blocked message; Polar now closes the app automatically and continues removal.",
+      "New Features: Deep Uninstall now reports its work in a result-first window that shows what was removed, what was preserved and what was not checked, with a stage-by-stage timeline, expandable evidence, the original engine log for every check, and a Stop operation button whenever cancellation is supported.",
+      "Improvements: The release notes page has a refreshed layout with a clearer version header, rectangular filter tabs that show how many changes each category holds, and consistent cards for every kind of change.",
+      "Fixes: Switching the interface language now updates an open Removal operation window, including a finished report, status icons keep their correct orientation in Arabic, and the program card mirrors the English layout with a clear gap from the text."
     ],
     "ar": [
       "اصلاحات: جميع launcher الرئيسية (Epic, Ubisoft, Rockstar, Battle.net, Riot, EA) تكتشف الآن الألعاب المثبتة من سجل Windows ARP باستخدام معرّفات المنتج الموثقة، لا مجرد أسماء العرض.",
       "اصلاحات: الآنresolvePaths launcher لكل launcher مدعوم بما في ذلك المواقع الجديدة تحت LocalAppData وبرامج الملفات.",
       "اصلاحات: تتحقق مراقبة الإزالة الآن من حالة التسجيل لكل لانشر (Ubisoft، Rockstar، Battle.net، GOG، Riot، EA) وترفض التأكيد بينما يظل أي سجل موثوق.",
       "اصلاحات: الآن يتم التحقق من هوية لعبة GOG من ملف goggame-<id>.info metadata جنبًا إلى جنب مع مجلد اللعبة، مع وسائل حماية من الإدخالات المكررة في الريجستري.",
-      "اصلاحات: Extended اكتشاف ألعاب EA لدعمlayouts الجديد لتطبيق EA where InstallLocation قد يكون missing ولكن identity installerdata.xml موجود بجانب مجلد التثبيت."
+      "اصلاحات: Extended اكتشاف ألعاب EA لدعمlayouts الجديد لتطبيق EA where InstallLocation قد يكون missing ولكن identity installerdata.xml موجود بجانب مجلد التثبيت.",
+      "ميزات جديدة: تظهر الآن ألعاب Microsoft Store وXbox مثل Roblox وosu! وتُزال عبر إدارة حزم Windows؛ تستخدم ألعاب Store المتحقق منها زر الألعاب، وتستخدم تطبيقات Store الأخرى الإزالة العميقة.",
+      "ميزات جديدة: تتحقق إزالة حزم Store مجددًا من هوية الحزمة الدقيقة وبيانها ومجلد تثبيتها، وترفض الإزالة أثناء تشغيل التطبيق، وتتأكد من زوال تسجيل الحزمة قبل إبلاغ النجاح.",
+      "تحسينات: تُستبعد حزم الأطر والموارد والمساعدات المخفية ومكوّنات Xbox وStore المشتركة من قائمة التطبيقات، ولا تُحذف حزم Store أبدًا بالحذف المباشر للملفات أو تنظيف البقايا. تُحفظ الملفات الشخصية وبيانات الحفظ خارج الحزمة.",
+      "اصلاحات: لا تظهر رسالة التحديث المهم لمرة واحدة بعد الترقية إلى الإصدار v1.0.158.",
+      "تحسينات: حزم Microsoft Store المتعددة التي تمثل المنتج نفسه، مثل حزم Claude أو Roblox القديمة والجديدة، تظهر كمدخل واحد وتُزال معًا.",
+      "اصلاحات: إزالة تطبيق Microsoft Store قيد التشغيل لم تعد تتوقف برسالة منع؛ يغلق Polar التطبيق تلقائيًا ثم يتابع الإزالة.",
+      "ميزات جديدة: تعرض الإزالة العميقة الآن عملها في نافذة معاد تصميمها تضع النتيجة أولًا، فتوضح ما أُزيل وما حُفظ وما لم يُفحص، مع خط زمني لكل مرحلة وأدلة قابلة للتوسيع وسجل المحرك الأصلي لكل فحص، وزر لإيقاف العملية عند دعم الإلغاء.",
+      "تحسينات: حصلت صفحة تحديثات البرنامج على تصميم محدث برأس إصدار أوضح، وتبويبات تصفية مستطيلة تعرض عدد التغييرات في كل فئة، وبطاقات متسقة لكل نوع من التغييرات.",
+      "إصلاحات: يؤدي تغيير لغة الواجهة الآن إلى تحديث نافذة عملية الإزالة المفتوحة، بما في ذلك التقرير المكتمل، وتحافظ أيقونات الحالة على اتجاهها الصحيح في العربية، وتأخذ بطاقة البرنامج الترتيب المعاكس المطابق للإنجليزية مع مسافة واضحة عن النص."
     ]
   },
   {
     "version": "1.0.157",
-    "en": [
-      "Fixes: Epic Games Launcher installations using the newer EGL v2 installation log (%LOCALAPPDATA%\\com.epicgames.eglv2) are now discovered as verified Epic games, including games whose Windows uninstall registration exposes only the official Epic Games launcher URI. Fall Guys, River City Girls 2, Rocket League, and similar titles now receive the Games Uninstall action.",
-      "Improvements: Uninstall monitoring now also checks the EGL v2 installation log, including incomplete updates, so removal is never reported as confirmed while Epic still records the game.",
-      "Fixes: Deep Uninstall stays responsive and can be cancelled during leftover cleanup. Very large leftover sets are now time-limited instead of leaving the window stuck, and the result explains what was skipped.",
-      "Improvements: A broken uninstall registration is cleaned without blocking the interface, and cleanup progress shows the current file."
-    ],
-    "ar": [
-      "إصلاحات: تُكتشف الآن تثبيتات Epic Games Launcher التي تستخدم سجل التثبيت الأحدث EGL v2 في LocalAppData\\com.epicgames.eglv2 كألعاب Epic متحقق منها، بما فيها الألعاب التي يعرض تسجيل إزالتها في Windows رابط لانشر Epic Games الرسمي فقط. فتحصل ألعاب مثل Fall Guys وRiver City Girls 2 وRocket League وغيرها على إجراء إزالة الألعاب.",
-      "تحسينات: تتحقق مراقبة الإزالة الآن أيضًا من سجل تثبيت EGL v2، بما في ذلك التحديثات غير المكتملة، حتى لا تُبلَّغ الإزالة كمؤكدة ما دام Epic يسجّل اللعبة.",
-      "إصلاحات: تبقى الإزالة العميقة سريعة الاستجابة ويمكن إلغاؤها أثناء تنظيف البقايا. مجموعات البقايا الكبيرة جدًا صارت محدودة بوقت بدل تعليق النافذة، وتوضح النتيجة ما تم تجاوزه.",
-      "تحسينات: يُنظّف تسجيل إلغاء التثبيت المعطل دون إيقاف الواجهة، ويعرض تقدم التنظيف الملف الحالي."
-    ]
+    "en": {
+      "summary": "Smarter Epic Games detection, and a Deep Uninstall that never gets stuck.",
+      "highlights": [
+        "Epic Games v2 support",
+        "Cancellable Deep Uninstall",
+        "Non-blocking cleanup"
+      ],
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Epic Games v2 installs now detected",
+          "body": "Epic Games Launcher installations that use the newer EGL v2 log are now discovered as verified games. Polar checks the EGL v2 installation log and the Windows uninstall entry, and games that expose only the official Epic Games launcher URI receive the Games Uninstall action.",
+          "codeLabel": "Reads from",
+          "code": "%LOCALAPPDATA%\\com.epicgames.eglv2",
+          "chipsLabel": "Includes",
+          "chips": ["Fall Guys", "River City Girls 2", "Rocket League"]
+        },
+        {
+          "type": "improvement",
+          "title": "Uninstall monitoring checks EGL v2",
+          "body": "Uninstall monitoring now also checks the EGL v2 installation log, including incomplete updates, so removal is never reported as confirmed while Epic still records the game.",
+          "chipsLabel": "Covers",
+          "chips": ["EGL v2 log", "Incomplete updates"]
+        },
+        {
+          "type": "fix",
+          "title": "Deep Uninstall stays responsive",
+          "body": "Deep Uninstall stays responsive and can be cancelled during leftover cleanup. Very large leftover sets are now time-limited instead of leaving the window stuck, and the result explains what was skipped.",
+          "chipsLabel": "Now",
+          "chips": ["Cancellable", "Time-limited", "Skips explained"]
+        },
+        {
+          "type": "improvement",
+          "title": "Safer cleanup of broken entries",
+          "body": "A broken uninstall registration is cleaned without blocking the interface, and cleanup progress shows the current file.",
+          "chipsLabel": "Improved",
+          "chips": ["Non-blocking", "Live progress"]
+        }
+      ]
+    },
+    "ar": {
+      "summary": "اكتشاف أذكى لألعاب Epic Games، وإزالة عميقة لا تتعطل أبدًا.",
+      "highlights": [
+        "دعم Epic Games v2",
+        "إزالة عميقة قابلة للإلغاء",
+        "تنظيف غير معطِّل"
+      ],
+      "changes": [
+        {
+          "type": "fix",
+          "title": "تثبيتات Epic Games v2 تُكتشف الآن",
+          "body": "تُكتشف الآن تثبيتات Epic Games Launcher التي تستخدم سجل EGL v2 الأحدث كألعاب متحقق منها. يفحص Polar سجل تثبيت EGL v2 ومدخل إلغاء التثبيت في Windows، وتحصل الألعاب التي تعرض رابط لانشر Epic Games الرسمي فقط على إجراء إزالة الألعاب.",
+          "codeLabel": "يقرأ من",
+          "code": "%LOCALAPPDATA%\\com.epicgames.eglv2",
+          "chipsLabel": "يشمل",
+          "chips": ["Fall Guys", "River City Girls 2", "Rocket League"]
+        },
+        {
+          "type": "improvement",
+          "title": "مراقبة الإزالة تتحقق من EGL v2",
+          "body": "تتحقق مراقبة الإزالة الآن أيضًا من سجل تثبيت EGL v2، بما في ذلك التحديثات غير المكتملة، حتى لا تُبلَّغ الإزالة كمؤكدة ما دام Epic يسجّل اللعبة.",
+          "chipsLabel": "يغطي",
+          "chips": ["سجل EGL v2", "التحديثات غير المكتملة"]
+        },
+        {
+          "type": "fix",
+          "title": "الإزالة العميقة تبقى سريعة الاستجابة",
+          "body": "تبقى الإزالة العميقة سريعة الاستجابة ويمكن إلغاؤها أثناء تنظيف البقايا. مجموعات البقايا الكبيرة جدًا صارت محدودة بوقت بدل تعليق النافذة، وتوضح النتيجة ما تم تجاوزه.",
+          "chipsLabel": "الآن",
+          "chips": ["قابلة للإلغاء", "محدودة بوقت", "توضيح المتجاوز"]
+        },
+        {
+          "type": "improvement",
+          "title": "تنظيف أكثر أمانًا للإدخالات المعطلة",
+          "body": "يُنظّف تسجيل إلغاء التثبيت المعطل دون إيقاف الواجهة، ويعرض تقدم التنظيف الملف الحالي.",
+          "chipsLabel": "محسّن",
+          "chips": ["غير معطِّل", "تقدم مباشر"]
+        }
+      ]
+    }
   },
   {
     "version": "1.0.156",

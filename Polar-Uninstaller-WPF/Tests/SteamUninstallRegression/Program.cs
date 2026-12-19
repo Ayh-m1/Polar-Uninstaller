@@ -16,6 +16,9 @@ using PolarUninstallerWpf.Services;
 // Register WPF pack URIs in this headless console test host before resource localization.
 _ = System.IO.Packaging.PackUriHelper.Create(new Uri("file:///PolarFixture"));
 DashboardStorageService.UseCacheDirectory(Path.Combine(AppContext.BaseDirectory,"fixtures","storage-cache-"+Guid.NewGuid().ToString("N")));
+// Default QuarantineService instances used by engine fixtures stay isolated,
+// including focused modes that return before the main fixture section.
+Environment.SetEnvironmentVariable("POLAR_QUARANTINE_ROOT", Path.Combine(AppContext.BaseDirectory,"fixtures","polar-quarantine-"+Guid.NewGuid().ToString("N")));
 if (args.Contains("--launcher139")) return Launcher139Checks.Run();
 if (args.Contains("--smart139")) return Smart139Checks.Run();
 if (args.Contains("--unified139")) return await Unified139Checks.RunAsync();
@@ -27,6 +30,8 @@ if (args.Length >= 1 && args[0] == "--steam153") return await Steam153Checks.Run
 if (args.Contains("--epic-direct")) return await EpicDirectChecks.RunAsync();
 if (args.Contains("--epic-eglv2")) return EpicEglV2Checks.Run();
 if (args.Contains("--depth156")) return await RemovalDepthChecks.RunAsync();
+if (args.Contains("--deep158")) return await Deep158Checks.RunAsync();
+if (args.Contains("--storeleft158")) return await StoreLeftoverChecks.RunAsync();
 if(args.Length==2&&args[0]=="--launcher-fixture-uninstall")return LauncherExpansionChecks.RemoveFixture(args[1]);
 if(args.Contains("--launchers"))return await LauncherExpansionChecks.RunAsync();
 if(args.Contains("--launcher-coverage"))return await LauncherExpansionChecks.AuditAsync();
@@ -196,6 +201,8 @@ if (File.Exists(jsonPath))
 // === Test 7: Recursive storage scan is accurate and does not double count ===
 var fixtureBase = Path.Combine(AppContext.BaseDirectory, "fixtures");
 Directory.CreateDirectory(fixtureBase);
+// Default QuarantineService instances used by engine fixtures stay isolated.
+Environment.SetEnvironmentVariable("POLAR_QUARANTINE_ROOT", Path.Combine(fixtureBase, "polar-quarantine-" + Guid.NewGuid().ToString("N")));
 var storageRoot = Path.Combine(fixtureBase, "polar-storage-" + Guid.NewGuid().ToString("N"));
 try
 {
@@ -666,10 +673,14 @@ Check(!notesViewCode.Contains("releases[0]", StringComparison.Ordinal),
 Check(notesViewCode.Contains("ReleaseNotesService.FindCurrent", StringComparison.Ordinal) &&
       notesViewCode.Contains("AppInfo.Version", StringComparison.Ordinal),
     "The What's New page selects the installed version dynamically");
-Check(notesViewCode.Contains("\"Show All Changes\"", StringComparison.Ordinal) &&
-      notesViewCode.Contains("عرض جميع التغييرات", StringComparison.Ordinal) &&
-      notesViewCode.Contains("IsExpanded = false", StringComparison.Ordinal),
-    "Show All Changes remains with its expand/collapse behavior in both languages");
+Check(notesViewCode.Contains("NotesShowAllChanges", StringComparison.Ordinal) &&
+      notesViewCode.Contains("NotesEarlierVersions", StringComparison.Ordinal) &&
+      notesViewCode.Contains("Visibility.Collapsed", StringComparison.Ordinal) &&
+      File.ReadAllText(Path.Combine(root, "Localization", "FileBrowser.en.json"), Encoding.UTF8).Contains("Show all changes", StringComparison.Ordinal) &&
+      File.ReadAllText(Path.Combine(root, "Localization", "FileBrowser.ar.json"), Encoding.UTF8).Contains("عرض جميع التغييرات", StringComparison.Ordinal) &&
+      notesViewCode.Contains("ToggleEarlierVersions", StringComparison.Ordinal) &&
+      notesViewCode.Contains("expanded = !expanded", StringComparison.Ordinal),
+    "Show all changes keeps localised expand/collapse behavior in both languages");
 
 // === Test 24: Polar-owned installations are excluded from inventory ===
 var polarProgram = new InstalledProgram("Polar Uninstaller", "Polar", "1.0.124", "C:\\Program Files\\Polar Uninstaller", "C:\\Program Files\\Polar Uninstaller\\PolarUninstaller.exe", null, "", "Windows", "", null, new[] { "C:\\Program Files\\Polar Uninstaller\\PolarUninstaller.exe" });
@@ -2279,8 +2290,9 @@ try
         Uninstall:"\""+Path.Combine(engineApp,"uninstall.exe")+"\"");
     using(var key=Registry.CurrentUser.CreateSubKey(engineKey))
     {key.SetValue("DisplayName",program.Name);key.SetValue("InstallLocation",engineApp);key.SetValue("UninstallString",program.Uninstall);}
-    var scanner=new SharedLeftoverScanner(new LeftoverService(Path.Combine(engineFixture,"RegistryBackups")));
-    var engine=new RemovalEngine(scanner);
+    var engineQuarantine=new QuarantineService(Path.Combine(engineFixture,"Quarantine"));
+    var scanner=new SharedLeftoverScanner(new LeftoverService(Path.Combine(engineFixture,"RegistryBackups")),engineQuarantine);
+    var engine=new RemovalEngine(scanner,engineQuarantine);
     var before=await scanner.CaptureAsync(program,CancellationToken.None);
     Check(before.Registry.Count>0&&before.Executables.Contains(primary),"Removal identity is captured before the first deletion");
     var plan=await engine.PlanAsync(before,new[]{program},true,CancellationToken.None);

@@ -866,6 +866,10 @@ public partial class MainWindow : Window
             default: PageContent.Content = BuildPageSafely(); break;
         }
         updateWindow?.SetLanguage(arabic);
+        // Finished live-operation windows stay open so their report can be read
+        // or copied; they outlive the active reference, so update every open one.
+        foreach (Window window in Application.Current.Windows)
+            if (window is OperationLiveWindow live) live.SetLanguage(arabic);
     }
     private void ChangeTheme(object sender, SelectionChangedEventArgs e) { if (!ready || ThemePicker.SelectedItem is not string name) return; palette = palettes[name]; activity.Write("INFO", "Theme changed to " + name); SaveSettings(); Render(false); }
 

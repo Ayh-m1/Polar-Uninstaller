@@ -87,6 +87,10 @@ public static class GameClassificationService
         // Shared Riot components are never games.
         if (RiotGameService.IsProtectedComponent(program))
             return Classification.RegularApplication;
+        // Microsoft Store packages are classified from their manifest identity
+        // and publisher only; no Store package is authorised for direct file deletion.
+        if (StorePackageService.IsStorePackage(program))
+            return StorePackageService.IsVerifiedGame(program) ? Classification.VerifiedGame : Classification.RegularApplication;
 
         string key = CacheKey(program);
         lock (CacheGate)

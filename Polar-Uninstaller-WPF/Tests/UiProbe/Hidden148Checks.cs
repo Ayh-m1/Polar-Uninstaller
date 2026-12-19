@@ -181,19 +181,21 @@ internal static partial class Parts146Checks
         Check(permanent.Result.All(item=>item.Success)&&!Directory.Exists(combined)&&!File.Exists(longFile),"Hidden+system folder and long system file can be permanently deleted");
         foreach(bool arabic in new[]{false,true})
         {
+            string locale=arabic?"ar":"en";
             var currentNotes=ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(arabic),"1.0.148");
             Check(currentNotes?.Entries.Count==9,"Complete v1.0.148 notes remain embedded (Arabic="+arabic+")");
-            var buildContent=typeof(ReleaseNotesView).GetMethod("BuildReleaseContent",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;
-            var releasePanel=(StackPanel)buildContent.Invoke(null,new object?[]{currentNotes,arabic})!;
-            var columns=releasePanel.Children.OfType<WrapPanel>().Single();
-            var expander=releasePanel.Children.OfType<Expander>().Single();
-            Check(columns.Children.Count==3&&!expander.IsExpanded,"Three summary columns and collapsed full list are restored (Arabic="+arabic+")");
-            expander.IsExpanded=true;
-            var allNotes=(RichTextBox)expander.Content;
-            allNotes.SelectAll();
-            Check(allNotes.IsReadOnly&&allNotes.Document.FlowDirection==(arabic?FlowDirection.RightToLeft:FlowDirection.LeftToRight)&&
-                currentNotes!.Entries.All(entry=>allNotes.Selection.Text.Contains(arabic?BidiText.IsolateLatin(ReleaseNotesService.DisplayEntry(entry)):ReleaseNotesService.DisplayEntry(entry)))&&
-                ApplicationCommands.Copy.CanExecute(null,allNotes),"The expanded full list can be selected together (Arabic="+arabic+")");
+            if(currentNotes is null)continue;
+            var notesView=new ReleaseNotesView(arabic,currentNotes);
+            var (surface,_)=WnLayout(notesView,1320);
+            var cards=WnFind<Panel>(notesView,"NotesCards")!;
+            var pills=WnFind<Panel>(notesView,"NotesPills")!;
+            var shown=WnDescendants<TextBlock>(cards).Select(block=>WnPlain(block.Text)).ToList();
+            Check(cards.Children.Count==9&&pills.Children.Count==(1+(currentNotes.ImprovementCount>0?1:0)+(currentNotes.FixCount>0?1:0))
+                &&currentNotes.Changes.All(change=>shown.Contains(WnPlain(change.Title))&&shown.Contains(WnPlain(change.Body))),
+                "All nine v1.0.148 entries render as cards with tone pills ("+locale+")");
+            Check(WnFind<Button>(notesView,"NotesShowAll") is{IsEnabled:true}&&WnFind<StackPanel>(notesView,"NotesEarlier") is{Visibility:Visibility.Collapsed},
+                "Earlier releases stay collapsed behind the footer toggle ("+locale+")");
+            Check(surface.ActualHeight>400,"The v1.0.148 preview lays out cleanly ("+locale+")");
         }
         return Finish("Hidden148");
     }

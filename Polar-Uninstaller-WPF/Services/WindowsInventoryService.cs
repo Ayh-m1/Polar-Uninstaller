@@ -10,6 +10,10 @@ public sealed record InstalledProgram(string Name, string Publisher, string Vers
     public string RegisteredIcon { get; init; } = "";
     public string LaunchUri { get; init; } = "";
     public RegistryLeftover? Registration {get;init;}
+    /// <summary>Exact MSIX package full name for Microsoft Store entries.</summary>
+    public string PackageFullName { get; init; } = "";
+    /// <summary>All exact package registrations represented by this Store row.</summary>
+    public IReadOnlyList<StorePackageMember> StorePackages { get; init; } = Array.Empty<StorePackageMember>();
 }
 
 public sealed class WindowsInventoryService

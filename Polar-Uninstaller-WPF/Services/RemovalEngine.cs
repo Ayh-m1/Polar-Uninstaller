@@ -16,7 +16,12 @@ public sealed record RemovalPass(RemovalPlan Plan, LeftoverCleanupResult Cleanup
 public sealed class RemovalEngine
 {
     private readonly SharedLeftoverScanner scanner;
-    public RemovalEngine(SharedLeftoverScanner? scanner=null)=>this.scanner=scanner??new();
+    private readonly QuarantineService quarantine;
+    public RemovalEngine(SharedLeftoverScanner? scanner=null,QuarantineService? quarantine=null)
+    {
+        this.quarantine=quarantine??new QuarantineService();
+        this.scanner=scanner??new SharedLeftoverScanner(quarantine:this.quarantine);
+    }
 
     public async Task<RemovalPlan> PlanAsync(UninstallSnapshot snapshot,
         IReadOnlyList<InstalledProgram> inventory, bool direct, CancellationToken token)
@@ -105,10 +110,13 @@ public sealed class RemovalEngine
     }
 
     public async Task<RemovalPass> ExecuteAsync(RemovalPlan plan,IReadOnlyList<InstalledProgram> inventory,
-        IProgress<string>? progress,CancellationToken token,IReadOnlySet<string>? authorizedCleanup=null,bool removalVerified=false)
+        IProgress<string>? progress,CancellationToken token,IReadOnlySet<string>? authorizedCleanup=null,bool removalVerified=false,
+        RemovalOperationReporter? reporter=null,bool deferVerificationTerminal=false)
     {
         var removedPaths=new List<string>();var failedPaths=new List<string>();var skippedPaths=new List<string>();
         var messages=new List<string>(plan.Notes);long bytes=0;int files=0,folders=0;
+        reporter?.Report(RemovalStage.DirectRemoval,plan.Root!=null?RemovalStageState.Running:RemovalStageState.Skipped,
+            plan.Root!=null?"Executing the verified direct-removal plan":"No direct-removal plan applies; official removal is used");
         if(plan.Root!=null)
         {
             var root=DirectRemovalService.Validate(plan.Snapshot.Program,inventory);
@@ -118,24 +126,75 @@ public sealed class RemovalEngine
                 try
                 {
                 var clock=System.Diagnostics.Stopwatch.StartNew();
+                int handled=0,fileFailures=0,fileSkipped=0,reportedProcessed=0,reportedErrors=0,reportedWarnings=0;
+                int progressStep=Math.Max(1,plan.Files.Count/100);
+                void ReportFileProgress()
+                {
+                    if(reporter==null)return;
+                    int newProcessed=files-reportedProcessed,newErrors=fileFailures-reportedErrors,newWarnings=fileSkipped-reportedWarnings;
+                    reporter.Report(RemovalStage.ProgramFiles,RemovalStageState.Running,
+                        $"Processing verified file {handled} of {plan.Files.Count}",
+                        processed:Math.Max(0,newProcessed),errors:Math.Max(0,newErrors),warnings:Math.Max(0,newWarnings),
+                        progressCurrent:handled,progressTotal:plan.Files.Count);
+                    reportedProcessed=files;reportedErrors=fileFailures;reportedWarnings=fileSkipped;
+                }
+                reporter?.Report(RemovalStage.ProgramFiles,RemovalStageState.Running,
+                    $"Processing {plan.Files.Count} verified file(s) inside the installation folder",
+                    progressCurrent:0,progressTotal:plan.Files.Count);
                 foreach(var file in plan.Files)
                 {
                     token.ThrowIfCancellationRequested();
-                    if(RemovalDataPolicy.Preserve(file.Path,root)){messages.Add("Preserved personal/settings data outside routine removal scope: "+file.Path);continue;}
+                    handled++;
+                    if(RemovalDataPolicy.Preserve(file.Path,root))
+                    {
+                        skippedPaths.Add(file.Path);fileSkipped++;messages.Add("Preserved personal/settings data outside routine removal scope: "+file.Path);
+                        if(handled==plan.Files.Count||handled%progressStep==0)ReportFileProgress();
+                        continue;
+                    }
                     try
                     {
                         EnsurePath(file.Path,root);
                         var info=new FileInfo(file.Path);
-                        if(!info.Exists)continue;
+                        if(!info.Exists)
+                        {
+                            if(handled==plan.Files.Count||handled%progressStep==0)ReportFileProgress();
+                            continue;
+                        }
                         if(info.Length!=file.Bytes||info.LastWriteTimeUtc!=file.Written)
-                        {skippedPaths.Add(file.Path);messages.Add("Skipped changed file: "+file.Path);continue;}
-                        File.Delete(file.Path);
-                        if(File.Exists(file.Path))throw new IOException("File remains after deletion.");
-                        changes.Add(new(file.Path,true,file.Bytes));files++;bytes+=file.Bytes;removedPaths.Add(file.Path);messages.Add("Removed file: "+file.Path);
+                        {
+                            skippedPaths.Add(file.Path);fileSkipped++;messages.Add("Skipped changed file: "+file.Path);
+                            if(handled==plan.Files.Count||handled%progressStep==0)ReportFileProgress();
+                            continue;
+                        }
+                        // Verified files are moved to restorable quarantine, never
+                        // permanently deleted. Read-only, locked or failed moves
+                        // keep the file in place and report the real reason.
+                        var moved=await quarantine.QuarantineFileAsync(file.Path,"File",plan.Snapshot.Program.Name,
+                            "Verified installation file from the removal plan",reporter?.OperationId,token);
+                        if(!moved.Success)
+                        {
+                            failedPaths.Add(file.Path);fileFailures++;messages.Add("Failed file: "+file.Path+" ("+moved.Message+")");
+                            if(handled==plan.Files.Count||handled%progressStep==0)ReportFileProgress();
+                            continue;
+                        }
+                        if(File.Exists(file.Path))throw new IOException("File remains after quarantine.");
+                        changes.Add(new(file.Path,true,file.Bytes));files++;bytes+=file.Bytes;removedPaths.Add(file.Path);
+                        messages.Add("Quarantined file: "+file.Path+" (restorable, id "+(moved.Entry?.Id??"?")+")");
                     }
-                    catch(Exception ex) when(IsItemError(ex)){failedPaths.Add(file.Path);messages.Add("Failed file: "+file.Path+" ("+Reason(ex)+")");}
+                    catch(Exception ex) when(IsItemError(ex)){failedPaths.Add(file.Path);fileFailures++;messages.Add("Failed file: "+file.Path+" ("+Reason(ex)+")");}
                     if(clock.ElapsedMilliseconds>150){progress?.Report(files.ToString("N0"));clock.Restart();}
+                    if(handled==plan.Files.Count||handled%progressStep==0)ReportFileProgress();
                 }
+                // Flush the remaining real counter deltas before the terminal
+                // state; the terminal report adds only examined/found so no
+                // counter is ever counted twice.
+                if(handled>0)ReportFileProgress();
+                // Program Files is later than DirectRemoval in the checklist,
+                // so DirectRemoval settles first and Program Files then settles
+                // without any later checkmark appearing while it is Running.
+                int fileFailed=failedPaths.Count;
+                var programState=fileFailed>0?RemovalStageState.Incomplete:RemovalStageState.Completed;
+                string programMessage=$"Quarantined {files} file(s), retained or failed {fileFailed}, skipped {skippedPaths.Count}";
                 foreach(var directory in plan.Directories.OrderByDescending(d=>d.Length))
                 {
                     token.ThrowIfCancellationRequested();
@@ -151,12 +210,23 @@ public sealed class RemovalEngine
                     }
                     catch(Exception ex) when(IsItemError(ex)){failedPaths.Add(directory);messages.Add("Retained folder: "+directory+" ("+Reason(ex)+")");}
                 }
+                // DirectRemoval is earlier in the checklist, so it settles
+                // before ProgramFiles; no later checkmark appears while an
+                // earlier required stage is still Running.
+                reporter?.Report(RemovalStage.DirectRemoval,
+                    failedPaths.Count > 0 || skippedPaths.Count > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
+                    $"Direct removal plan finished: {removedPaths.Count} item(s) handled, {failedPaths.Count} retained or failed, {skippedPaths.Count + plan.Notes.Count} skipped",
+                    processed: removedPaths.Count, errors: failedPaths.Count, warnings: skippedPaths.Count + plan.Notes.Count);
+                reporter?.Report(RemovalStage.ProgramFiles, programState, programMessage,
+                    examined: plan.Files.Count, found: files + fileFailed,
+                    progressCurrent: handled, progressTotal: plan.Files.Count);
                 }finally{await FileChangeHub.PublishAsync(changes).ConfigureAwait(false);}
             },token);
         }
         // Use the ORIGINAL registry/shortcut capture, even after files and the
         // uninstall registration disappeared. Each remover revalidates its target.
-        var cleanup=await Task.Run(()=>scanner.CleanupAsync(plan.Snapshot,inventory,null,token,authorizedCleanup,removalVerified),token);
+        var cleanup=await Task.Run(()=>scanner.CleanupAsync(plan.Snapshot,inventory,null,token,authorizedCleanup,removalVerified,reporter,deferTerminal:true),token);
+        reporter?.Report(RemovalStage.Verification,RemovalStageState.Running,"Verifying that no selected file, folder or registration remains");
         var remaining=await InspectAsync(plan,inventory,token);
         bool Retained(string path)
         {
@@ -178,6 +248,20 @@ public sealed class RemovalEngine
             RemainingPaths=cleanup.RemainingPaths.Concat(remainingPaths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             Messages=messages.Concat(cleanup.Messages).ToArray()
         };
+        var verificationState=remaining.Count>0||total.Failed>0?RemovalStageState.Incomplete:RemovalStageState.Completed;
+        string verificationMessage=remaining.Count>0?$"{remaining.Count} item(s) still remain after the pass":"No planned item remains";
+        long vExamined=plan.Files.Count+plan.Directories.Count,vFound=remaining.Count,
+            vProcessed=removedPaths.Count,vErrors=total.Failed,vWarnings=total.Skipped;
+        if (deferVerificationTerminal)
+            reporter?.DeferTerminal(RemovalStage.Verification, verificationState, verificationMessage,
+                examined:vExamined,found:vFound,processed:vProcessed,errors:vErrors,warnings:vWarnings);
+        else
+        {
+            reporter?.Report(RemovalStage.Verification,verificationState,verificationMessage,
+                examined:vExamined,found:vFound,processed:vProcessed,errors:vErrors,warnings:vWarnings);
+            reporter?.FlushDeferredTerminal(RemovalStage.QuarantineOrDelete);
+        }
+        total=total with { Quarantined=cleanup.Quarantined+files };
         return new(plan,total,remaining);
     }
 

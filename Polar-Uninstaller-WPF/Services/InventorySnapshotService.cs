@@ -112,7 +112,8 @@ public static class InventorySnapshotService
         {
             var windows = await new WindowsInventoryService().GetInstalledAsync(token);
             var launchers = await new LauncherInventoryService().GetInstalledAsync(token);
-            var merged = await Task.Run(() => InventoryMerger.Merge(windows.Concat(launchers), token), token);
+            var store = await StorePackageService.GetInstalledAsync(token);
+            var merged = await Task.Run(() => InventoryMerger.Merge(windows.Concat(launchers).Concat(store), token), token);
             if (merged.Count == 0)
             {
                 Clear();

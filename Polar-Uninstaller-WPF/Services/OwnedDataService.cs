@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace PolarUninstallerWpf.Services;
 
-public sealed record OwnedDataFolder(string Path, long Bytes, int Skipped, string Evidence = "");
+public sealed record OwnedDataFolder(string Path, long Bytes, int Skipped, string Evidence = "", bool OtherUserProfile = false);
 
 public static class OwnedDataService
 {
@@ -12,7 +12,12 @@ public static class OwnedDataService
     private const int MaxEvidenceFiles = 64;
 
     public static Task<IReadOnlyList<OwnedDataFolder>> ScanAsync(InstalledProgram program, CancellationToken token) =>
-        ScanAsync(program, DefaultRoots(), token);
+        ScanAsync(program, DefaultRoots(), token, null);
+
+    /// <summary>Default-root scan that reports unreadable roots/profile issues so
+    /// callers can label the scan as partial instead of silently incomplete.</summary>
+    public static Task<IReadOnlyList<OwnedDataFolder>> ScanAsync(InstalledProgram program, CancellationToken token,
+        Action<string>? onIssue) => ScanAsync(program, DefaultRootsWithIssues(onIssue), token, onIssue);
 
     /// <summary>
     /// Locates application-owned data folders using product and publisher
@@ -21,23 +26,29 @@ public static class OwnedDataService
     /// or the folder is the verified publisher\product pair below a data root.
     /// </summary>
     public static Task<IReadOnlyList<OwnedDataFolder>> ScanAsync(InstalledProgram program,
-        IEnumerable<string> roots, CancellationToken token) => Task.Run<IReadOnlyList<OwnedDataFolder>>(async () =>
+        IEnumerable<string> roots, CancellationToken token, Action<string>? onIssue = null) => Task.Run<IReadOnlyList<OwnedDataFolder>>(async () =>
     {
         token.ThrowIfCancellationRequested();
         var results = new List<OwnedDataFolder>();
         string product = InstallationPathResolver.NormalizeProduct(program.Name);
         string publisherText = program.Publisher?.Trim() ?? "";
         string publisher = InstallationPathResolver.NormalizeProduct(publisherText);
-        if (product.Length < 3 || publisher.Length < 3) return results;
+        if (product.Length < 3 || publisher.Length < 3)
+        {
+            onIssue?.Invoke("Owned-data scan skipped: the product or publisher name is too short to identify data safely.");
+            return results;
+        }
 
         string installation = InventoryMerger.NormalizePath(program.Location);
+        string currentProfile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
         var candidates = new List<(string Path, bool PublisherProductIdentity)>();
         foreach (string root in roots.Where(path => !string.IsNullOrWhiteSpace(path))
                      .Select(path => Path.GetFullPath(path)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             token.ThrowIfCancellationRequested();
             if (!Directory.Exists(root) || IsReparsePoint(root)) continue;
-            foreach (string directory in SafeDirectories(root))
+            foreach (string directory in SafeDirectories(root, onIssue))
             {
                 token.ThrowIfCancellationRequested();
                 string name = Path.GetFileName(directory);
@@ -45,7 +56,7 @@ public static class OwnedDataService
                 if (normalized == product)
                     candidates.Add((directory, false));
                 if (normalized != publisher) continue;
-                foreach (string child in SafeDirectories(directory))
+                foreach (string child in SafeDirectories(directory, onIssue))
                 {
                     token.ThrowIfCancellationRequested();
                     if (InstallationPathResolver.NormalizeProduct(Path.GetFileName(child)) == product &&
@@ -76,12 +87,16 @@ public static class OwnedDataService
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { }
-            results.Add(new(path, bytes, skipped, evidence));
+            bool otherUser = !Within(path, currentProfile) &&
+                path.Contains(@"\AppData\", StringComparison.OrdinalIgnoreCase);
+            results.Add(new(path, bytes, skipped, evidence, otherUser));
         }
         return results.OrderBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ToArray();
     }, token);
 
-    private static IReadOnlyList<string> DefaultRoots()
+    private static IReadOnlyList<string> DefaultRoots() => DefaultRootsWithIssues(null);
+
+    private static IReadOnlyList<string> DefaultRootsWithIssues(Action<string>? onIssue)
     {
         var roots = new List<string>();
         foreach (var folder in new[]
@@ -102,7 +117,8 @@ public static class OwnedDataService
         }
         // Every local profile can hold installation data for a per-user install.
         // Ownership evidence is still required before anything is offered.
-        roots.AddRange(ProfileDataRoots(AllUserProfiles()));
+        var profiles = AllUserProfiles(onIssue);
+        roots.AddRange(ProfileDataRoots(profiles));
         return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -126,13 +142,14 @@ public static class OwnedDataService
 
     /// <summary>Local user profile folders registered in Windows, excluding the
     /// current profile (already covered) and non-profile system entries.</summary>
-    private static IEnumerable<string> AllUserProfiles()
+    private static IEnumerable<string> AllUserProfiles(Action<string>? onIssue = null)
     {
         string current = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var profiles = new List<string>();
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+            if (key == null) onIssue?.Invoke("Other Windows user profiles could not be enumerated; profile list is unavailable.");
             if (key != null)
                 foreach (string sid in key.GetSubKeyNames())
                 {
@@ -144,15 +161,20 @@ public static class OwnedDataService
                     profiles.Add(path);
                 }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+        { onIssue?.Invoke("Other Windows user profiles could not be enumerated: " + RemovalEngine.Reason(ex)); }
         return profiles;
     }
 
-    private static IEnumerable<string> SafeDirectories(string root)
+    private static IEnumerable<string> SafeDirectories(string root, Action<string>? onIssue = null)
     {
         string[] directories;
         try { directories = Directory.GetDirectories(root); }
-        catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return Array.Empty<string>(); }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+        {
+            onIssue?.Invoke("Could not read a data folder near " + root + ": " + RemovalEngine.Reason(ex));
+            return Array.Empty<string>();
+        }
         return directories;
     }
 

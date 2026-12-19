@@ -163,7 +163,7 @@ public static class InventoryMerger
             ? records.Select(x => x.SizeKb).FirstOrDefault(x => x is >0&&x<=long.MaxValue/1024)
             : records.Where(x => x.Source != "Windows").Select(x => x.SizeKb).Where(x => x is >0&&x<=long.MaxValue/1024).Max();
         string uninstall = records.OrderByDescending(x => x.Source != "Windows").Select(x => x.Uninstall).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "";
-        return new InstalledProgram(first.Name, Pick(x => x.Publisher), RealVersion(records), location, icons.FirstOrDefault() ?? "", size, uninstall, launcher?.Source ?? first.Source, Pick(x => ValidIdentifier(x.Identifier)), records.Select(x => x.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), icons,records.Any(x=>x.RequiresOfficialRemoval)){RegisteredIcon=Pick(x=>x.RegisteredIcon),LaunchUri=Pick(x=>x.LaunchUri),Registration=records.Select(x=>x.Registration).FirstOrDefault(x=>x!=null)};
+        return new InstalledProgram(first.Name, Pick(x => x.Publisher), RealVersion(records), location, icons.FirstOrDefault() ?? "", size, uninstall, launcher?.Source ?? first.Source, Pick(x => ValidIdentifier(x.Identifier)), records.Select(x => x.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), icons,records.Any(x=>x.RequiresOfficialRemoval)){RegisteredIcon=Pick(x=>x.RegisteredIcon),LaunchUri=Pick(x=>x.LaunchUri),Registration=records.Select(x=>x.Registration).FirstOrDefault(x=>x!=null),PackageFullName=Pick(x=>x.PackageFullName),StorePackages=records.SelectMany(x=>x.StorePackages ?? Array.Empty<StorePackageMember>()).GroupBy(x=>x.FullName,StringComparer.OrdinalIgnoreCase).Select(g=>g.First()).ToArray()};
     }
 
     /// <summary>Prefer a real version. Long all-digit launcher product ids never win.</summary>

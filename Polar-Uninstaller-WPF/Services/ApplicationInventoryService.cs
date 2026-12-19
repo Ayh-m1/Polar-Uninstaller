@@ -160,7 +160,8 @@ public sealed class ApplicationInventoryService
     {
         var windows = new WindowsInventoryService().GetInstalledAsync(token);
         var launchers = new LauncherInventoryService(message => Diagnostic?.Invoke(message)).GetInstalledAsync(token);
-        await Task.WhenAll(windows, launchers).ConfigureAwait(false);
-        return windows.Result.Concat(launchers.Result).ToArray();
+        var store = StorePackageService.GetInstalledAsync(token);
+        await Task.WhenAll(windows, launchers, store).ConfigureAwait(false);
+        return windows.Result.Concat(launchers.Result).Concat(store.Result).ToArray();
     }
 }

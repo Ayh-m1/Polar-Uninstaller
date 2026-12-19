@@ -190,5 +190,21 @@
     "HiddenSizesTooltip": "Folder sizes include hidden and system items even when their rows are hidden.",
     "LinkTargetSize": "Linked folder size",
     "LinkTargetSizeUnavailable": "The linked folder size is unavailable.",
-    "HiddenDeleteWarning": "This selection includes hidden or system items."
+    "HiddenDeleteWarning": "This selection includes hidden or system items.",
+    "NotesTitle": "What's New in Polar",
+    "NotesSubtitle": "Discover the latest features, improvements, and fixes.",
+    "NotesCurrentVersion": "Current version",
+    "NotesImprovements": "Improvements",
+    "NotesFixes": "Fixes",
+    "NotesAllChanges": "All changes",
+    "NotesBugFixes": "Bug fixes",
+    "NotesImproved": "Improved",
+    "NotesFixed": "Fixed",
+    "NotesIncludes": "Includes",
+    "NotesCovers": "Covers",
+    "NotesReadsFrom": "Reads from",
+    "NotesShowAllChanges": "Show all changes",
+    "NotesChangesIn": "Changes in v{0}",
+    "NotesEarlierVersions": "See what changed in earlier versions",
+    "NotesNoReleaseNotes": "No release notes are available for v{0}."
 }

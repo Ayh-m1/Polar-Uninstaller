@@ -28,12 +28,22 @@ public sealed record LeftoverCleanupResult(
     IReadOnlyList<string> SkippedPaths,
     IReadOnlyList<string> FailedPaths,
     IReadOnlyList<string> RemainingPaths,
-    IReadOnlyList<string> Messages);
+    IReadOnlyList<string> Messages)
+{
+    /// <summary>Real count of items moved into restorable Quarantine by this
+    /// cleanup pass (routine files and files inside owned-data folders).</summary>
+    public int Quarantined { get; init; }
+}
 
 public sealed class SharedLeftoverScanner
 {
     private readonly LeftoverService registryService;
-    public SharedLeftoverScanner(LeftoverService? registryService=null)=>this.registryService=registryService??new LeftoverService();
+    private readonly QuarantineService quarantine;
+    public SharedLeftoverScanner(LeftoverService? registryService=null,QuarantineService? quarantine=null)
+    {
+        this.registryService=registryService??new LeftoverService();
+        this.quarantine=quarantine??new QuarantineService();
+    }
     public async Task<UninstallSnapshot> CaptureAsync(InstalledProgram program,CancellationToken token,bool includePersonalData=false)
     {
         token.ThrowIfCancellationRequested();
@@ -84,7 +94,7 @@ public sealed class SharedLeftoverScanner
         }
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException){return new(false,"verification_access_denied",ex.Message);}
     }
-    public async Task<IReadOnlyList<LeftoverCandidate>> ScanAsync(UninstallSnapshot before,IReadOnlyList<InstalledProgram> inventory,IProgress<string>? progress,CancellationToken token,bool includePersonalData=false,bool removalVerified=false)
+    public async Task<IReadOnlyList<LeftoverCandidate>> ScanAsync(UninstallSnapshot before,IReadOnlyList<InstalledProgram> inventory,IProgress<string>? progress,CancellationToken token,bool includePersonalData=false,bool removalVerified=false,RemovalOperationReporter? reporter=null)
     {
         var result=new List<LeftoverCandidate>();var service=registryService;
         token.ThrowIfCancellationRequested();
@@ -111,6 +121,7 @@ public sealed class SharedLeftoverScanner
         if(!installationPresent||verifiedRemoval)
         {
             progress?.Report("Registry");
+            reporter?.Report(RemovalStage.Registry,RemovalStageState.Running,"Scanning verified uninstall registrations and settings");
             var remaining=await service.ScanAsync(before.Program,inventory,before.Registry);
             foreach(var record in remaining.Registry)
             {
@@ -128,6 +139,7 @@ public sealed class SharedLeftoverScanner
         }
 
         progress?.Report("Folders");
+        reporter?.Report(RemovalStage.ProgramFiles,RemovalStageState.Running,"Checking empty verified folders and routine files");
         if(!protectedComponent)
         {
             foreach(var folder in await RemainingFoldersAsync(service,before,inventory,token))
@@ -154,7 +166,7 @@ public sealed class SharedLeftoverScanner
             var owner=before.Program with{Location=data.Path,RequiresOfficialRemoval=false,Identifier="",Registration=null,Uninstall="",Source="Windows"};
             try{DirectRemovalService.Validate(owner,inventory);}catch(IOException){continue;}
             DirectRemovalResult? folderResult=null;
-            result.Add(new("Folder",data.Path,data.Bytes,"Matching executable product and publisher metadata",async()=>{folderResult=await new DirectRemovalService().RemoveFilesAsync(owner,inventory,null);return folderResult.Messages.Append($"Removed {folderResult.Removed}; skipped {folderResult.Skipped}: {data.Path}").ToArray();},()=>Directory.Exists(data.Path)){FileResult=()=>folderResult,RequiresSeparateDataConsent=true});
+            result.Add(new("Folder",data.Path,data.Bytes,"Matching executable product and publisher metadata",async()=>{folderResult=await new DirectRemovalService().RemoveFilesAsync(owner,inventory,null,quarantine:quarantine);return folderResult.Messages.Append($"Quarantined {folderResult.Removed}; skipped {folderResult.Skipped}: {data.Path}").ToArray();},()=>Directory.Exists(data.Path)){FileResult=()=>folderResult,RequiresSeparateDataConsent=true});
         }
 
         progress?.Report("Files");
@@ -169,8 +181,10 @@ public sealed class SharedLeftoverScanner
                     if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0||new FileInfo(file).Length>4*1024*1024||!new[]{".log",".tmp"}.Contains(System.IO.Path.GetExtension(file),StringComparer.OrdinalIgnoreCase))continue;
                     await using var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read,65536,true);
                     string hash=Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(input,token));
-                    var fingerprint=new ShortcutLeftover(file,file,hash);
-                    result.Add(new("File",file,new FileInfo(file).Length,"Log or temporary file inside the verified original installation; fingerprint checked before deletion",()=>Task.Run<IReadOnlyList<string>>(()=>new[]{ShortcutLeftoverService.Remove(fingerprint)}),()=>File.Exists(file)));
+                    string capturedFile=file,programName=before.Program.Name;
+                    long capturedLength=new FileInfo(capturedFile).Length;
+                    DateTime capturedWritten=new FileInfo(capturedFile).LastWriteTimeUtc;
+                    result.Add(new("File",capturedFile,capturedLength,"Routine log or temporary file inside the verified original installation; fingerprint checked before quarantine",()=>QuarantineRoutineFileAsync(capturedFile,capturedLength,capturedWritten,hash,programName),()=>File.Exists(capturedFile)));
                 }
             }
             catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){ }
@@ -213,6 +227,17 @@ public sealed class SharedLeftoverScanner
                 }
             }
         }
+        // Program Files is earlier than Registry in the checklist, so it must
+        // settle before Registry reports its terminal state. Never leave a
+        // later stage Completed while an earlier stage is still Running.
+        reporter?.Report(RemovalStage.ProgramFiles,RemovalStageState.Completed,
+            "Program files and routine leftover scan finished",
+            found:result.Count(candidate=>candidate.Category is "File" or "Folder" or "Shortcut"));
+        int registryFound=result.Count(candidate=>candidate.Category=="Registry");
+        if(!installationPresent||verifiedRemoval)
+            reporter?.Report(RemovalStage.Registry,RemovalStageState.Completed,"Registry cleanup scan finished",examined:before.Registry.Count,found:registryFound);
+        else
+            reporter?.Report(RemovalStage.Registry,RemovalStageState.Skipped,"Registry scan skipped: the installation still appears present");
         return result.Where(candidate=>includePersonalData||!candidate.RequiresSeparateDataConsent).ToArray();
     }
 
@@ -224,10 +249,13 @@ public sealed class SharedLeftoverScanner
         UninstallSnapshot before,
         IReadOnlyList<InstalledProgram> inventory,
         IProgress<string>? progress,
-        CancellationToken token,IReadOnlySet<string>? authorizedTargets=null,bool removalVerified=false)
+        CancellationToken token,IReadOnlySet<string>? authorizedTargets=null,bool removalVerified=false,RemovalOperationReporter? reporter=null,
+        bool deferTerminal=false)
     {
-        var candidates = await ScanAsync(before, inventory, progress, token, removalVerified: removalVerified);
-        int removed = 0, skipped = 0, failed = 0;
+        var candidates = await ScanAsync(before, inventory, progress, token, removalVerified: removalVerified, reporter: reporter);
+        reporter?.Report(RemovalStage.QuarantineOrDelete,RemovalStageState.Running,$"Processing {candidates.Count} verified routine leftover(s)",
+            progressCurrent: 0, progressTotal: candidates.Count);
+        int removed = 0, skipped = 0, failed = 0, quarantined = 0, handled = 0;
         int folders = 0, files = 0, registry = 0, shortcuts = 0;
         int registrySkipped = 0, registryFailed = 0;
         long bytes = 0;
@@ -239,11 +267,13 @@ public sealed class SharedLeftoverScanner
         foreach (var candidate in candidates)
         {
             token.ThrowIfCancellationRequested();
+            handled++;
             if(authorizedTargets!=null&&!authorizedTargets.Contains(candidate.Category+"|"+candidate.Path))
             {
                 skipped++;skippedPaths.Add(candidate.Path);
                 if(candidate.Category=="Registry")registrySkipped++;
                 messages.Add("Skipped newly discovered target outside the authorized cleanup scope: "+candidate.Path);
+                ReportProgress();
                 continue;
             }
             try
@@ -253,6 +283,7 @@ public sealed class SharedLeftoverScanner
                     skipped++;
                     skippedPaths.Add(candidate.Path);
                     if (candidate.Category == "Registry") registrySkipped++;
+                    ReportProgress();
                     continue;
                 }
                 var outcome = await candidate.Remove();
@@ -262,6 +293,7 @@ public sealed class SharedLeftoverScanner
                 {
                     files+=fileResult.Removed;folders+=fileResult.FoldersRemoved;
                     bytes+=fileResult.Bytes;skipped+=fileResult.Skipped;
+                    quarantined+=fileResult.Quarantined;
                 }
                 if (candidate.Exists())
                 {
@@ -269,17 +301,19 @@ public sealed class SharedLeftoverScanner
                     failedPaths.Add(candidate.Path);
                     if (candidate.Category == "Registry") registryFailed++;
                     messages.Add("Cleanup incomplete: " + candidate.Path);
+                    ReportProgress();
                     continue;
                 }
                 if(candidate.Category is "File" or "Folder" or "Shortcut")await FileChangeHub.PublishAsync(new[]{new FileChange(candidate.Path,true,candidate.Bytes,candidate.Category=="Folder")});
                 removed++;
                 removedPaths.Add(candidate.Path);
+                if (candidate.Category == "File") { files++; quarantined++; }
                 if (fileResult==null&&candidate.Bytes is long size && size > 0) bytes += size;
                 switch (candidate.Category)
                 {
                     case "Registry": registry++; break;
                     case "Shortcut": shortcuts++; break;
-                    case "File": files++; break;
+                    case "File": break;
                     default: if(fileResult==null)folders++; break;
                 }
             }
@@ -291,6 +325,17 @@ public sealed class SharedLeftoverScanner
                 if (candidate.Category == "Registry") registryFailed++;
                 messages.Add("Leftover skipped: " + candidate.Path + " (" + ex.GetType().Name + ")");
             }
+            ReportProgress();
+        }
+
+        void ReportProgress()
+        {
+            if (candidates.Count == 0) return;
+            // Real item position only. Counters are reported once at completion
+            // so every stage total remains exact and is never double-counted.
+            reporter?.Report(RemovalStage.QuarantineOrDelete, RemovalStageState.Running,
+                $"Processing verified leftover {handled} of {candidates.Count}",
+                progressCurrent: handled, progressTotal: candidates.Count);
         }
 
         bool StillExists(LeftoverCandidate candidate)
@@ -302,9 +347,46 @@ public sealed class SharedLeftoverScanner
             .Select(candidate => candidate.Path)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        var quarantineState = failed > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed;
+        string quarantineMessage = $"Removed {removed} (quarantined {quarantined}), skipped {skipped}, failed {failed}";
+        if (deferTerminal)
+            reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete, quarantineState, quarantineMessage,
+                processed: removed, errors: failed, warnings: skipped,
+                progressCurrent: candidates.Count, progressTotal: candidates.Count);
+        else
+            reporter?.Report(RemovalStage.QuarantineOrDelete, quarantineState, quarantineMessage,
+                processed: removed, errors: failed, warnings: skipped,
+                progressCurrent: candidates.Count, progressTotal: candidates.Count);
         return new LeftoverCleanupResult(
             removed, skipped, failed, folders, files, registry, registrySkipped, registryFailed, shortcuts, bytes,
-            removedPaths, skippedPaths, failedPaths, remaining, messages);
+            removedPaths, skippedPaths, failedPaths, remaining, messages) { Quarantined = quarantined };
+    }
+
+    /// <summary>Routine logs and temporary files are moved to Quarantine after
+    /// the same fingerprint check. They are never silently deleted.</summary>
+    private async Task<IReadOnlyList<string>> QuarantineRoutineFileAsync(string path,long length,DateTime written,string hash,string programName)
+    {
+        try
+        {
+            if(!File.Exists(path))return new[]{"Skipped already absent file: "+path};
+            var attributes=File.GetAttributes(path);
+            if((attributes&FileAttributes.ReparsePoint)!=0)return new[]{"Skipped link or junction: "+path};
+            var info=new FileInfo(path);
+            if(info.Length!=length||info.LastWriteTimeUtc!=written)return new[]{"Skipped changed file: "+path};
+            await using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,true))
+            {
+                string current=Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(input));
+                if(!current.Equals(hash,StringComparison.Ordinal))return new[]{"Skipped changed file: "+path};
+            }
+            var moved=await quarantine.QuarantineFileAsync(path,"File",programName,
+                "Verified routine log or temporary file inside the original installation",null,CancellationToken.None);
+            if(!moved.Success)return new[]{"Routine file was preserved; quarantine failed: "+path+" ("+moved.Message+")"};
+            return new[]{"Quarantined routine file: "+path+" (restorable, id "+(moved.Entry?.Id??"?")+")"};
+        }
+        catch(Exception ex)when(RemovalEngine.IsItemError(ex)||ex is System.ComponentModel.Win32Exception)
+        {
+            return new[]{"Routine file was preserved: "+path+" ("+RemovalEngine.Reason(ex)+")"};
+        }
     }
 
     private static async Task<IReadOnlyList<string>> RemainingFoldersAsync(LeftoverService service, UninstallSnapshot before,

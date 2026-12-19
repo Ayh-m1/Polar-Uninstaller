@@ -190,5 +190,21 @@
     "HiddenSizesTooltip": "تشمل أحجام المجلدات العناصر المخفية وعناصر النظام حتى عندما تكون مخفية من القائمة.",
     "LinkTargetSize": "حجم المجلد المرتبط",
     "LinkTargetSizeUnavailable": "تعذّر حساب حجم المجلد المرتبط.",
-    "HiddenDeleteWarning": "يشمل التحديد عناصر مخفية أو عناصر نظام."
+    "HiddenDeleteWarning": "يشمل التحديد عناصر مخفية أو عناصر نظام.",
+    "NotesTitle": "ما الجديد في Polar",
+    "NotesSubtitle": "تعرّف على أحدث الميزات والتحسينات والإصلاحات.",
+    "NotesCurrentVersion": "الإصدار الحالي",
+    "NotesImprovements": "التحسينات",
+    "NotesFixes": "الإصلاحات",
+    "NotesAllChanges": "كل التغييرات",
+    "NotesBugFixes": "إصلاحات الأخطاء",
+    "NotesImproved": "محسّن",
+    "NotesFixed": "مُصلَح",
+    "NotesIncludes": "يشمل",
+    "NotesCovers": "يغطي",
+    "NotesReadsFrom": "يقرأ من",
+    "NotesShowAllChanges": "عرض جميع التغييرات",
+    "NotesChangesIn": "التغييرات في v{0}",
+    "NotesEarlierVersions": "اطّلع على ما تغيّر في الإصدارات السابقة",
+    "NotesNoReleaseNotes": "لا توجد ملاحظات إصدار متاحة للإصدار v{0}."
 }

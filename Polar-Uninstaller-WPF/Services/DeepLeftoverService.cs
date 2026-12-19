@@ -10,7 +10,21 @@ public sealed record DeepLeftoverOutcome(
     bool Skipped,
     bool Failed,
     long Bytes,
-    IReadOnlyList<string> Messages);
+    IReadOnlyList<string> Messages,
+    bool Quarantined = false,
+    string? EntryId = null);
+
+public enum DeepLeftoverClass
+{
+    /// <summary>Verified non-personal routine leftovers that may be quarantined
+    /// after the user's unified removal consent.</summary>
+    Confirmed,
+    /// <summary>Ownership exists but user data/settings may be involved; never
+    /// selected or removed automatically.</summary>
+    NeedsReview,
+    /// <summary>Personal, shared, system or other-user items. Never selectable.</summary>
+    Protected
+}
 
 public sealed record DeepLeftoverCandidate(
     string Category,
@@ -19,7 +33,25 @@ public sealed record DeepLeftoverCandidate(
     string Reason,
     bool DefaultSelected,
     Func<CancellationToken, Task<DeepLeftoverOutcome>> Remove,
-    Func<bool> Exists);
+    Func<bool> Exists)
+{
+    public DeepLeftoverClass Classification { get; init; } = DeepLeftoverClass.Confirmed;
+    public bool Restorable { get; init; }
+    public string Kind { get; init; } = "";
+    public bool Selectable => Classification != DeepLeftoverClass.Protected;
+}
+
+public sealed record DeepLeftoverScan(
+    IReadOnlyList<DeepLeftoverCandidate> Candidates,
+    bool IsPartial,
+    IReadOnlyList<string> PartialReasons,
+    long EntriesExamined);
+
+public sealed record DeepLeftoverLimits(
+    int MaxFiles = DeepLeftoverService.DefaultMaxReviewFiles,
+    int MaxDirectories = DeepLeftoverService.DefaultMaxReviewDirectories,
+    int MaxEntries = DeepLeftoverService.DefaultMaxReviewEntries,
+    long MaxHashedFileBytes = DeepLeftoverService.DefaultMaxHashedReviewFileBytes);
 
 public sealed record DeepLeftoverResult(
     int Removed,
@@ -30,63 +62,122 @@ public sealed record DeepLeftoverResult(
     IReadOnlyList<string> SkippedPaths,
     IReadOnlyList<string> FailedPaths,
     IReadOnlyList<string> RemainingPaths,
-    IReadOnlyList<string> Messages);
+    IReadOnlyList<string> Messages)
+{
+    public int Quarantined { get; init; }
+    public IReadOnlyList<string> QuarantinedPaths { get; init; } = Array.Empty<string>();
+    public int ProtectedExcluded { get; init; }
+    public IReadOnlyList<string> ProtectedPaths { get; init; } = Array.Empty<string>();
+    public int NeedsReview { get; init; }
+    public bool Partial { get; init; }
+    public IReadOnlyList<string> PartialReasons { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>
-/// Explicit post-uninstall review scan. It only runs after removal has been
+/// Verified post-uninstall leftover scan. It only runs after removal has been
 /// verified and never treats a product-name match alone as ownership.
-/// Verified settings keys, owned data folders, and remaining files inside a
-/// validated original installation root can be reviewed and permanently
-/// deleted; personal data is offered but is not selected automatically.
+/// Confirmed routine files are moved to Quarantine (restorable). Settings keys
+/// and owned-data folders need explicit review and are never selected
+/// automatically. Personal, shared and other-user items are protected and
+/// cannot be selected or removed through this service.
 /// </summary>
 public sealed class DeepLeftoverService
 {
-    private const int MaxReviewFiles = 4096;
-    private const int MaxReviewDirectories = 2048;
-    private const int MaxReviewEntries = 8192;
-    private const long MaxHashedReviewFileBytes = 64L * 1024 * 1024;
+    internal const int DefaultMaxReviewFiles = 4096;
+    internal const int DefaultMaxReviewDirectories = 2048;
+    internal const int DefaultMaxReviewEntries = 8192;
+    internal const long DefaultMaxHashedReviewFileBytes = 64L * 1024 * 1024;
+    private const int MaxReportedReasons = 24;
     private readonly string? backupDirectory;
+    private readonly QuarantineService quarantine;
+    private readonly DeepLeftoverLimits limits;
 
-    public DeepLeftoverService(string? backupDirectory = null) => this.backupDirectory = backupDirectory;
+    public DeepLeftoverService(string? backupDirectory = null, QuarantineService? quarantine = null,
+        string? quarantineDirectory = null, DeepLeftoverLimits? limits = null)
+    {
+        this.backupDirectory = backupDirectory;
+        this.quarantine = quarantine ?? new QuarantineService(quarantineDirectory);
+        this.limits = limits ?? new DeepLeftoverLimits();
+    }
 
     public async Task<IReadOnlyList<DeepLeftoverCandidate>> ScanAsync(UninstallSnapshot before,
-        IReadOnlyList<InstalledProgram> inventory, bool removalVerified, CancellationToken token)
+        IReadOnlyList<InstalledProgram> inventory, bool removalVerified, CancellationToken token) =>
+        (await ScanWithReportAsync(before, inventory, removalVerified, token)).Candidates;
+
+    public async Task<DeepLeftoverScan> ScanWithReportAsync(UninstallSnapshot before,
+        IReadOnlyList<InstalledProgram> inventory, bool removalVerified, CancellationToken token,
+        RemovalOperationReporter? reporter = null)
     {
         token.ThrowIfCancellationRequested();
         var results = new List<DeepLeftoverCandidate>();
+        var partialReasons = new List<string>();
+        long examined = 0;
+        void Partial(string reason)
+        {
+            if (partialReasons.Count < MaxReportedReasons && !partialReasons.Contains(reason, StringComparer.Ordinal))
+                partialReasons.Add(reason);
+            else if (partialReasons.Count == MaxReportedReasons)
+                partialReasons.Add("Additional partial-scan reasons were omitted.");
+        }
+        DeepLeftoverScan Finish()
+        {
+            var reasons = partialReasons.Distinct(StringComparer.Ordinal).ToArray();
+            return new DeepLeftoverScan(results, reasons.Length > 0, reasons, examined);
+        }
+        void ReportUnsupportedStage() =>
+            reporter?.Report(RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
+                "Service and scheduled-task leftover scanning is not supported in this build.");
+
         var program = before.Program;
         string root = InventoryMerger.NormalizePath(program.Location);
-        if (!removalVerified || RiotGameService.IsProtectedComponent(program)) return results;
-        if (UninstallVerificationService.AnyExecutablePresent(before.Executables)) return results;
-        if (root.Length > 0 && DirectRemovalService.RunningProcesses(root).Count > 0) return results;
-        if (root.Length > 0 && inventory.Any(other =>
+        if (!removalVerified || RiotGameService.IsProtectedComponent(program) ||
+            UninstallVerificationService.AnyExecutablePresent(before.Executables) ||
+            (root.Length > 0 && DirectRemovalService.RunningProcesses(root).Count > 0) ||
+            (root.Length > 0 && inventory.Any(other =>
                 UninstallVerificationService.Matches(program, other) &&
                 InventoryMerger.NormalizePath(other.Location).Length > 0 &&
-                !LeftoverService.EqualPath(other.Location, root) && Directory.Exists(other.Location)))
-            return results;
+                !LeftoverService.EqualPath(other.Location, root) && Directory.Exists(other.Location))))
+        {
+            const string skipped = "Deep leftover scan skipped: verified removal and ownership checks did not pass.";
+            reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Skipped, skipped);
+            reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Skipped, skipped);
+            reporter?.Report(RemovalStage.Registry, RemovalStageState.Skipped, skipped);
+            ReportUnsupportedStage();
+            return Finish();
+        }
 
         string product = InstallationPathResolver.NormalizeProduct(program.Name);
         bool ambiguousProduct = product.Length > 0 && inventory.Any(other =>
             !UninstallVerificationService.Matches(program, other) &&
             InstallationPathResolver.NormalizeProduct(other.Name) == product);
+        if (ambiguousProduct)
+            Partial("Another installed application shares the product name; owned-data and settings scan was skipped.");
 
+        reporter?.Report(RemovalStage.Registry, RemovalStageState.Running, "Checking exact uninstall registration and settings keys");
         foreach (var record in before.Registry)
         {
             token.ThrowIfCancellationRequested();
             if (!RegistrationExists(record)) continue;
             string display = $"{record.Hive} [{record.View}]\\{record.Path}";
             results.Add(new DeepLeftoverCandidate("Registry", display, 0,
-                "Exact pre-uninstall Windows uninstall registration; Registry backup required",
-                true, ct => RemoveRegistrationAsync(record, ct), () => RegistrationExistsSafe(record)));
+                "Exact pre-uninstall Windows uninstall registration; Registry backup required", true,
+                ct => RemoveRegistrationAsync(record, ct), () => RegistrationExistsSafe(record))
+            {
+                Classification = DeepLeftoverClass.Confirmed, Restorable = false, Kind = "registry"
+            });
         }
-
+        int settingsFound = 0;
         if (!ambiguousProduct)
         {
             var settings = new Dictionary<string, RegistryCleanupTarget>(StringComparer.OrdinalIgnoreCase);
             IReadOnlyList<RegistryCleanupTarget> fresh;
             try { fresh = await Task.Run(() => RegistryCleanupService.CaptureSettings(program, inventory, token), token); }
             catch (OperationCanceledException) { throw; }
-            catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { fresh = Array.Empty<RegistryCleanupTarget>(); }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+            {
+                fresh = Array.Empty<RegistryCleanupTarget>();
+                Partial("Registry settings keys could not be fully scanned: " + RemovalEngine.Reason(ex));
+            }
             foreach (var target in fresh)
             {
                 token.ThrowIfCancellationRequested();
@@ -108,18 +199,34 @@ public sealed class DeepLeftoverService
             {
                 token.ThrowIfCancellationRequested();
                 string display = $"{target.Hive} [{target.View}]\\{target.Path}";
+                settingsFound++;
                 results.Add(new DeepLeftoverCandidate("Settings", display, 0,
-                    target.Evidence + "; Registry backup required", true,
-                    ct => RemoveSettingsAsync(target, ct), () => RegistryCleanupService.Exists(target)));
+                    target.Evidence + "; Registry backup required; needs explicit review and is not removed automatically", false,
+                    ct => RemoveSettingsAsync(target, ct), () => RegistryCleanupService.Exists(target))
+                {
+                    Classification = DeepLeftoverClass.NeedsReview, Restorable = false, Kind = "settings"
+                });
             }
         }
+        int registryPartialCount = partialReasons.Count;
+        // Terminal stage reports are emitted at the end in checklist order
+        // (Program Files, AppData/ProgramData, Registry, Services) so a later
+        // stage is never Completed while an earlier stage is still Running.
+        int appDataPartialCount = 0;
 
+        reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Running,
+            "Scanning AppData and ProgramData for application-owned folders");
+        int ownedFound = 0, ownedProtected = 0;
         if (!ambiguousProduct)
         {
             IReadOnlyList<OwnedDataFolder> scanned = Array.Empty<OwnedDataFolder>();
-            try { scanned = await OwnedDataService.ScanAsync(program, token); }
+            var ownedIssues = new List<string>();
+            try { scanned = await OwnedDataService.ScanAsync(program, token, issue => { lock (ownedIssues) ownedIssues.Add(issue); }); }
             catch (OperationCanceledException) { throw; }
-            catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+            { ownedIssues.Add("AppData/ProgramData scan failed: " + RemovalEngine.Reason(ex)); }
+            foreach (string issue in ownedIssues.Take(4)) Partial(issue);
+
             foreach (var data in before.Data.Concat(scanned)
                          .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
                          .Select(group => group.OrderByDescending(item => item.Evidence.Length).First()))
@@ -128,28 +235,74 @@ public sealed class DeepLeftoverService
                 if (!Directory.Exists(data.Path) || IsReparsePoint(data.Path)) continue;
                 if (RiotGameService.IsSharedPath(data.Path)) continue;
                 if (root.Length > 0 && (PathWithin(data.Path, root) || PathWithin(root, data.Path))) continue;
+                ownedFound++;
+                string evidence = string.IsNullOrWhiteSpace(data.Evidence)
+                    ? "Verified application-owned data folder; product and publisher evidence matched"
+                    : data.Evidence;
+                bool otherProfile = data.OtherUserProfile || IsOtherUserProfilePath(data.Path);
+                if (otherProfile)
+                {
+                    ownedProtected++;
+                    results.Add(new DeepLeftoverCandidate("Owned data", data.Path, data.Bytes,
+                        evidence + "; belongs to another Windows user profile; protected and never removed automatically", false,
+                        ct => Task.FromResult(Failed("Data folder belongs to another Windows user profile and was not touched: " + data.Path)),
+                        () => Directory.Exists(data.Path))
+                    {
+                        Classification = DeepLeftoverClass.Protected, Restorable = false, Kind = "owned-data"
+                    });
+                    continue;
+                }
                 var owner = program with
                 {
                     Location = data.Path, RequiresOfficialRemoval = false, Identifier = "",
                     Registration = null, Uninstall = "", Source = "Windows"
                 };
+                bool valid = true;
                 try { DirectRemovalService.Validate(owner, inventory); }
-                catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { continue; }
-                string evidence = string.IsNullOrWhiteSpace(data.Evidence)
-                    ? "Verified application-owned data folder; product and publisher evidence matched"
-                    : data.Evidence;
-                results.Add(new DeepLeftoverCandidate("Owned data", data.Path, data.Bytes, evidence, true,
-                    ct => RemoveOwnedDataAsync(owner, inventory, data, ct), () => Directory.Exists(data.Path)));
+                catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { valid = false; }
+                if (!valid) continue;
+                int personal = CountPersonalFiles(data.Path, token);
+                string personalNote = personal > 0
+                    ? $"; contains {personal} personal-looking file(s). The folder is moved intact to Quarantine (restorable) only after explicit review"
+                    : "; needs explicit review; moved intact to Quarantine (restorable) only after approval";
+                results.Add(new DeepLeftoverCandidate("Owned data", data.Path, data.Bytes,
+                    evidence + personalNote, false,
+                    ct => QuarantineOwnedDataAsync(owner, inventory, data, ct), () => Directory.Exists(data.Path))
+                {
+                    Classification = DeepLeftoverClass.NeedsReview, Restorable = true, Kind = "owned-data"
+                });
             }
         }
+        appDataPartialCount = partialReasons.Count;
 
+        reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Running,
+            "Scanning the verified installation folder");
         if (root.Length > 0 && Directory.Exists(root))
-            await AddInstallationRootCandidatesAsync(results, program, root, inventory, token);
-        return results;
+        {
+            var rootScan = await AddInstallationRootCandidatesAsync(results, program, root, inventory, token, Partial);
+            examined += rootScan.Examined;
+        }
+        var finalReasons = partialReasons.Distinct(StringComparer.Ordinal).ToArray();
+        reporter?.Report(RemovalStage.ProgramFiles,
+            finalReasons.Length > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
+            finalReasons.Length > 0 ? "Installation folder scan was partial: " + string.Join(" | ", finalReasons.Take(3)) : "Installation folder scan finished",
+            examined: examined, found: results.Count);
+        reporter?.Report(RemovalStage.AppDataProgramData,
+            appDataPartialCount > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
+            "AppData and ProgramData scan finished", examined: ownedFound, found: ownedFound,
+            warnings: ownedProtected);
+        reporter?.Report(RemovalStage.Registry,
+            registryPartialCount > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
+            "Uninstall registration and settings scan finished", examined: before.Registry.Count + settingsFound,
+            found: settingsFound + results.Count(candidate => candidate.Category == "Registry"),
+            warnings: registryPartialCount);
+        ReportUnsupportedStage();
+        return Finish();
     }
 
     public async Task<DeepLeftoverResult> ApplyAsync(IEnumerable<DeepLeftoverCandidate> selected,
-        IProgress<string>? progress, CancellationToken token)
+        IProgress<string>? progress, CancellationToken token, RemovalOperationReporter? reporter = null,
+        bool partial = false, IReadOnlyList<string>? partialReasons = null, bool deferTerminal = false)
     {
         var items = selected
             .GroupBy(candidate => candidate.Category + "|" + candidate.Path, StringComparer.OrdinalIgnoreCase)
@@ -160,15 +313,45 @@ public sealed class DeepLeftoverService
         var ordered = items.Where(candidate => !IsFolder(candidate))
             .Concat(items.Where(IsFolder).OrderByDescending(candidate => candidate.Path.Length))
             .ToArray();
-        int removed = 0, skipped = 0, failed = 0;
+        int removed = 0, skipped = 0, failed = 0, quarantined = 0, protectedExcluded = 0;
         long bytes = 0;
         var removedPaths = new List<string>();
         var skippedPaths = new List<string>();
         var failedPaths = new List<string>();
+        var quarantinedPaths = new List<string>();
+        var protectedPaths = new List<string>();
         var messages = new List<string>();
+        int handled = 0, reportedProcessed = 0, reportedErrors = 0, reportedWarnings = 0;
+        int progressStep = Math.Max(1, ordered.Length / 100);
+        void ReportProgress(bool force = false)
+        {
+            if (reporter == null) return;
+            if (!force && handled < ordered.Length && handled % progressStep != 0) return;
+            int newProcessed = removed - reportedProcessed;
+            int newErrors = failed - reportedErrors;
+            int newWarnings = skipped + protectedExcluded - reportedWarnings;
+            reporter.Report(RemovalStage.QuarantineOrDelete, RemovalStageState.Running,
+                $"Processing approved item {handled} of {ordered.Length}",
+                processed: Math.Max(0, newProcessed), errors: Math.Max(0, newErrors),
+                warnings: Math.Max(0, newWarnings),
+                progressCurrent: handled, progressTotal: ordered.Length);
+            reportedProcessed = removed; reportedErrors = failed; reportedWarnings = skipped + protectedExcluded;
+        }
+        reporter?.Report(RemovalStage.QuarantineOrDelete, RemovalStageState.Running,
+            $"Processing {ordered.Length} approved item(s)", progressCurrent: 0, progressTotal: ordered.Length);
         foreach (var candidate in ordered)
         {
             token.ThrowIfCancellationRequested();
+            handled++;
+            if (candidate.Classification == DeepLeftoverClass.Protected)
+            {
+                skipped++; protectedExcluded++;
+                skippedPaths.Add(candidate.Path); protectedPaths.Add(candidate.Path);
+                messages.Add("Protected item was preserved and not removed: " + candidate.Path + " (" + candidate.Reason + ")");
+                progress?.Report(candidate.Path);
+                ReportProgress();
+                continue;
+            }
             DeepLeftoverOutcome outcome;
             if (!ExistsSafe(candidate))
             {
@@ -194,6 +377,7 @@ public sealed class DeepLeftoverService
             {
                 removed++;
                 removedPaths.Add(candidate.Path);
+                if (outcome.Quarantined) { quarantined++; quarantinedPaths.Add(candidate.Path); }
                 bytes += Math.Max(0, outcome.Bytes);
             }
             else
@@ -202,15 +386,37 @@ public sealed class DeepLeftoverService
                 skippedPaths.Add(candidate.Path);
             }
             progress?.Report(candidate.Path);
+            ReportProgress();
         }
+        if (handled > 0) ReportProgress(force: true);
         var remaining = ordered.Where(ExistsSafe).Select(candidate => candidate.Path)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var reasons = partialReasons ?? Array.Empty<string>();
+        var applyState = failed > 0 || partial ? RemovalStageState.Incomplete : RemovalStageState.Completed;
+        string applyMessage = $"Removed {removed} (quarantined {quarantined}), skipped {skipped}, failed {failed}, protected {protectedExcluded}";
+        if (deferTerminal)
+            // Counters were already reported as real deltas by ReportProgress;
+            // only the terminal state and measured position are deferred.
+            reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete, applyState, applyMessage,
+                progressCurrent: handled, progressTotal: ordered.Length);
+        else
+            reporter?.Report(RemovalStage.QuarantineOrDelete, applyState, applyMessage,
+                progressCurrent: handled, progressTotal: ordered.Length);
         return new DeepLeftoverResult(removed, skipped, failed, bytes,
-            removedPaths, skippedPaths, failedPaths, remaining, messages);
+            removedPaths, skippedPaths, failedPaths, remaining, messages)
+        {
+            Quarantined = quarantined,
+            QuarantinedPaths = quarantinedPaths,
+            ProtectedExcluded = protectedExcluded,
+            ProtectedPaths = protectedPaths,
+            Partial = partial,
+            PartialReasons = reasons
+        };
     }
 
-    private async Task AddInstallationRootCandidatesAsync(List<DeepLeftoverCandidate> results,
-        InstalledProgram original, string root, IReadOnlyList<InstalledProgram> inventory, CancellationToken token)
+    private async Task<(long Examined, int Files)> AddInstallationRootCandidatesAsync(List<DeepLeftoverCandidate> results,
+        InstalledProgram original, string root, IReadOnlyList<InstalledProgram> inventory, CancellationToken token,
+        Action<string> partial)
     {
         var others = inventory.Where(program => !UninstallVerificationService.Matches(original, program)).ToArray();
         var reviewOwner = original with
@@ -219,7 +425,11 @@ public sealed class DeepLeftoverService
             Registration = null, Uninstall = "", Source = "Windows"
         };
         try { DirectRemovalService.Validate(reviewOwner, others); }
-        catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return; }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+        {
+            partial("The installation folder could not be reviewed safely: " + RemovalEngine.Reason(ex));
+            return (0, 0);
+        }
         var otherLocations = others.Select(program => InventoryMerger.NormalizePath(program.Location))
             .Where(path => path.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -228,41 +438,52 @@ public sealed class DeepLeftoverService
         var pending = new Stack<string>();
         pending.Push(root);
         int entries = 0;
+        bool fileLimit = false, directoryLimit = false, entryLimit = false;
         while (pending.TryPop(out string? directory))
         {
             token.ThrowIfCancellationRequested();
-            if (entries >= MaxReviewEntries || directories.Count > MaxReviewDirectories || files.Count >= MaxReviewFiles) break;
+            if (entries >= limits.MaxEntries || directories.Count > limits.MaxDirectories || files.Count >= limits.MaxFiles) break;
             if (!Directory.Exists(directory) || IsReparsePoint(directory)) continue;
             IEnumerable<FileSystemInfo> children;
             try { children = new DirectoryInfo(directory).EnumerateFileSystemInfos(); }
-            catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { continue; }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+            {
+                partial("Folder could not be read (" + directory + "): " + RemovalEngine.Reason(ex));
+                continue;
+            }
             foreach (var entry in children)
             {
                 token.ThrowIfCancellationRequested();
-                if (++entries > MaxReviewEntries) break;
+                if (++entries > limits.MaxEntries) { entryLimit = true; break; }
                 try
                 {
                     if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     if (entry is DirectoryInfo child)
                     {
-                        if (directories.Count >= MaxReviewDirectories) continue;
+                        if (directories.Count >= limits.MaxDirectories) { directoryLimit = true; continue; }
                         directories.Add(child.FullName);
                         pending.Push(child.FullName);
                     }
                     else if (entry is FileInfo file)
                     {
-                        if (files.Count >= MaxReviewFiles) continue;
+                        if (files.Count >= limits.MaxFiles) { fileLimit = true; continue; }
                         files.Add((file.FullName, file.Length, file.LastWriteTimeUtc, ""));
                     }
                 }
-                catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { }
+                catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+                {
+                    partial("An item could not be inspected: " + RemovalEngine.Reason(ex));
+                }
             }
         }
+        if (entryLimit || entries > limits.MaxEntries) partial($"Deep scan stopped at the entry limit ({DisplayFormat.Number(limits.MaxEntries)}).");
+        if (directoryLimit) partial($"Deep scan stopped adding folders at the folder limit ({DisplayFormat.Number(limits.MaxDirectories)}).");
+        if (fileLimit) partial($"Deep scan stopped adding files at the file limit ({DisplayFormat.Number(limits.MaxFiles)}).");
 
         // Hash independent files in parallel; this is the dominant cost for a
         // large installation. Personal files are never selected for deletion,
         // so they are not hashed at all.
-        var reviewed = new (ReviewFile File, bool Personal)?[files.Count];
+        var reviewed = new (ReviewFile File, bool Personal, bool HashFailed)?[files.Count];
         await Parallel.ForEachAsync(Enumerable.Range(0, files.Count),
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token },
             async (index, ct) =>
@@ -270,7 +491,8 @@ public sealed class DeepLeftoverService
                 var item = files[index];
                 bool personal = RemovalDataPolicy.Preserve(item.Path, root);
                 string hash = "";
-                if (!personal && item.Bytes <= MaxHashedReviewFileBytes)
+                bool hashFailed = false;
+                if (!personal && item.Bytes <= limits.MaxHashedFileBytes)
                 {
                     try
                     {
@@ -278,22 +500,52 @@ public sealed class DeepLeftoverService
                         hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
                     }
                     catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { return; }
+                    catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { hashFailed = true; }
                 }
-                reviewed[index] = (new ReviewFile(item.Path, item.Bytes, item.Written, hash), personal);
+                reviewed[index] = (new ReviewFile(item.Path, item.Bytes, item.Written, hash), personal, hashFailed);
             });
+        int unverifiedFiles = 0;
         foreach (var entry in reviewed)
         {
             if (entry is not { } value) continue;
             var fingerprint = value.File;
-            results.Add(new DeepLeftoverCandidate(value.Personal ? "Personal data" : "File", fingerprint.Path, fingerprint.Bytes,
-                value.Personal
-                    ? "Personal settings or data inside the verified installation folder; not selected automatically"
-                    : "Remaining file inside the verified installation folder; checked before deletion",
-                !value.Personal,
-                ct => RemoveReviewFileAsync(fingerprint, root, otherLocations, ct),
-                () => File.Exists(fingerprint.Path)));
+            if (value.Personal)
+            {
+                results.Add(new DeepLeftoverCandidate("Personal data", fingerprint.Path, fingerprint.Bytes,
+                    "Personal settings or data inside the verified installation folder; protected and never removed automatically",
+                    false,
+                    ct => Task.FromResult(Failed("Personal data is protected and was not removed: " + fingerprint.Path)),
+                    () => File.Exists(fingerprint.Path))
+                {
+                    Classification = DeepLeftoverClass.Protected, Restorable = false, Kind = "personal"
+                });
+                continue;
+            }
+            if (fingerprint.Hash.Length > 0)
+            {
+                results.Add(new DeepLeftoverCandidate("File", fingerprint.Path, fingerprint.Bytes,
+                    "Remaining routine file inside the verified installation folder; fingerprint verified; moved to Quarantine (restorable)",
+                    true,
+                    ct => QuarantineReviewFileAsync(fingerprint, root, otherLocations, original.Name, ct),
+                    () => File.Exists(fingerprint.Path))
+                {
+                    Classification = DeepLeftoverClass.Confirmed, Restorable = true, Kind = "file"
+                });
+                continue;
+            }
+            unverifiedFiles++;
+            string reason = fingerprint.Bytes > limits.MaxHashedFileBytes
+                ? "File is larger than the content-hash limit; it was not fingerprint-verified and needs explicit review before it is moved to Quarantine (restorable)"
+                : "File content could not be read for verification; it needs explicit review before it is moved to Quarantine (restorable)";
+            results.Add(new DeepLeftoverCandidate("File", fingerprint.Path, fingerprint.Bytes, reason, false,
+                ct => QuarantineReviewFileAsync(fingerprint, root, otherLocations, original.Name, ct),
+                () => File.Exists(fingerprint.Path))
+            {
+                Classification = DeepLeftoverClass.NeedsReview, Restorable = true, Kind = "file-unverified"
+            });
         }
+        if (unverifiedFiles > 0)
+            partial($"{DisplayFormat.Number(unverifiedFiles)} file(s) could not be content-verified and need explicit review.");
         foreach (string directory in directories)
         {
             token.ThrowIfCancellationRequested();
@@ -301,8 +553,12 @@ public sealed class DeepLeftoverService
             results.Add(new DeepLeftoverCandidate("Folder", target, 0,
                 "Verified installation folder; removed only when empty", true,
                 ct => RemoveEmptyReviewFolderAsync(target, root, otherLocations, ct),
-                () => Directory.Exists(target)));
+                () => Directory.Exists(target))
+            {
+                Classification = DeepLeftoverClass.Confirmed, Restorable = false, Kind = "folder"
+            });
         }
+        return (entries, files.Count);
     }
 
     private async Task<DeepLeftoverOutcome> RemoveRegistrationAsync(RegistryLeftover record, CancellationToken token)
@@ -337,21 +593,40 @@ public sealed class DeepLeftoverService
             : new[] { $"Failed to remove Registry settings key: {target.Path}" });
     }
 
-    private async Task<DeepLeftoverOutcome> RemoveOwnedDataAsync(InstalledProgram owner,
+    /// <summary>Owned-data folders are moved intact to Quarantine. The folder is
+    /// never permanently deleted; if it cannot be quarantined safely it stays.</summary>
+    private async Task<DeepLeftoverOutcome> QuarantineOwnedDataAsync(InstalledProgram owner,
         IReadOnlyList<InstalledProgram> inventory, OwnedDataFolder data, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var result = await new DirectRemovalService().RemoveFilesAsync(owner, inventory, null, token);
+        try
+        {
+            DirectRemovalService.Validate(owner, inventory);
+            if (RiotGameService.IsSharedPath(data.Path)) return Failed("Shared paths are never quarantined: " + data.Path);
+            if (IsReparsePoint(data.Path)) return Skipped("Skipped link or junction: " + data.Path);
+            if (RemovalDataPolicy.Preserve(data.Path, owner.Location))
+                return Skipped("Preserved personal/settings folder: " + data.Path);
+        }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+        {
+            return Failed("Owned data was not quarantined: " + ex.Message);
+        }
+        var evidence = string.IsNullOrWhiteSpace(data.Evidence) ? "Verified application-owned data folder" : data.Evidence;
+        var result = await quarantine.QuarantineDirectoryAsync(data.Path, "Owned data", owner.Name,
+            evidence, null, token);
         token.ThrowIfCancellationRequested();
-        string summary = $"Owned data folder {data.Path}: {result.Removed} files and {result.FoldersRemoved} folders";
-        if (!Directory.Exists(data.Path))
-            return Removed(result.Bytes, new[] { "Removed owned data folder: " + summary }.Concat(result.Messages));
-        var messages = result.Messages.Append("Failed to remove all owned data: " + summary).ToArray();
-        return new DeepLeftoverOutcome(false, false, true, result.Bytes, messages);
+        if (result.Entry != null && result.Success)
+            return new DeepLeftoverOutcome(true, false, false, result.Bytes,
+                new[] { "Quarantined owned data folder: " + data.Path + " (restorable, id " + result.Entry.Id + ")" }, true, result.Entry.Id);
+        if (result.Entry != null && !result.Success && !Directory.Exists(data.Path))
+            return new DeepLeftoverOutcome(true, false, false, result.Bytes,
+                new[] { result.Message + " (restorable, id " + result.Entry.Id + ")" }, true, result.Entry.Id);
+        if (!Directory.Exists(data.Path)) return Skipped("Skipped already absent folder: " + data.Path);
+        return Failed(result.Message.Length > 0 ? result.Message : "Owned data folder could not be quarantined and was preserved: " + data.Path);
     }
 
-    private async Task<DeepLeftoverOutcome> RemoveReviewFileAsync(ReviewFile file, string root,
-        IReadOnlyList<string> otherLocations, CancellationToken token)
+    private async Task<DeepLeftoverOutcome> QuarantineReviewFileAsync(ReviewFile file, string root,
+        IReadOnlyList<string> otherLocations, string programName, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         try
@@ -371,15 +646,20 @@ public sealed class DeepLeftoverService
                 if (!current.Equals(file.Hash, StringComparison.Ordinal))
                     return Skipped("Skipped changed file: " + file.Path);
             }
-            File.Delete(file.Path);
-            BrowserOperationsService.VerifyAbsent(file.Path);
-            await FileChangeHub.PublishAsync(new[] { new FileChange(file.Path, true, file.Bytes) });
-            return Removed(file.Bytes, "Removed remaining file: " + file.Path);
+            var moved = await quarantine.QuarantineFileAsync(file.Path, "File", programName,
+                "Verified remaining installation file", null, token);
+            if (!moved.Success)
+                return Failed("Leftover file was preserved; quarantine failed: " + file.Path + " (" + moved.Message + ")");
+            if (File.Exists(file.Path)) return Failed("File remains after quarantine: " + file.Path);
+            await FileChangeHub.PublishAsync(new[] { new FileChange(file.Path, true, moved.Bytes) });
+            return new DeepLeftoverOutcome(true, false, false, moved.Bytes,
+                new[] { "Quarantined remaining file: " + file.Path + " (restorable, id " + (moved.Entry?.Id ?? "?") + ")" },
+                true, moved.Entry?.Id);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is Win32Exception)
         {
-            return Failed($"Failed to remove file: {file.Path} ({ex.GetType().Name})");
+            return Failed($"Failed to remove file: {file.Path} ({RemovalEngine.Reason(ex)})");
         }
     }
 
@@ -403,7 +683,7 @@ public sealed class DeepLeftoverService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is Win32Exception)
         {
-            return Failed($"Failed to remove empty folder: {directory} ({ex.GetType().Name})");
+            return Failed($"Failed to remove empty folder: {directory} ({RemovalEngine.Reason(ex)})");
         }
     }
 
@@ -413,6 +693,40 @@ public sealed class DeepLeftoverService
         foreach (string other in otherLocations)
             if (PathWithin(other, root) || PathWithin(root, other))
                 throw new IOException("The installation folder is shared with another installed application.");
+    }
+
+    private static int CountPersonalFiles(string folder, CancellationToken token)
+    {
+        int personal = 0;
+        var pending = new Stack<string>();
+        pending.Push(folder);
+        int visited = 0;
+        while (pending.TryPop(out string? directory) && visited < 2048)
+        {
+            token.ThrowIfCancellationRequested();
+            IEnumerable<string> entries;
+            try { entries = Directory.EnumerateFileSystemEntries(directory); }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { continue; }
+            foreach (string entry in entries)
+            {
+                if (++visited >= 2048 || personal >= 100) break;
+                try
+                {
+                    if (IsReparsePoint(entry)) continue;
+                    if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0) { pending.Push(entry); continue; }
+                    if (RemovalDataPolicy.Preserve(entry, folder)) personal++;
+                }
+                catch (Exception ex) when (RemovalEngine.IsItemError(ex)) { }
+            }
+        }
+        return personal;
+    }
+
+    private static bool IsOtherUserProfilePath(string path)
+    {
+        string current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        return path.Contains(@"\AppData\", StringComparison.OrdinalIgnoreCase) && !PathWithin(path, current);
     }
 
     // HKCU and a loaded HKU hive are not redirected between 32/64 views, so one

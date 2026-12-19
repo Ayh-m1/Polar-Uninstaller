@@ -30,6 +30,7 @@ public partial class DeepUninstallerView : UserControl
     private static readonly SemaphoreSlim Operation = new(1, 1);
     private CancellationTokenSource? directCancellation;
     private CancellationTokenSource? monitorCancellation;
+    private bool removalCancelObserved;
     private Task? officialProcessExit;
     private readonly Button cancelRemoval = new();
     private readonly Button advancedDeepRemoval = new();
@@ -40,7 +41,28 @@ public partial class DeepUninstallerView : UserControl
     private bool refreshingInventory;private int scanGeneration;
     private UninstallReport? lastDirectReport;
     private readonly UninstallHistoryService history = new();
+    private OperationLiveWindow? liveWindow;
+    private Action<RemovalStageSnapshot>? stageSink;
+    private RemovalOperationReporter? officialReporter;
+    private RemovalOperationReporter? activeReporter;
+    private DeepLeftoverResult? lastLeftoverResult;
+    private StoreLeftoverScan? lastStoreLeftoverScan;
+    private UninstallReport? lastUninstallReport;
+    private int lastQuarantinedItems;
+    private string? lastVerificationDetail;
+    private string? lastVerificationDetailEnglish;
+    private string? lastVerificationDetailArabic;
+    private readonly QuarantineService quarantine = new();
     private string L(string en, string ar) => BidiText.Localize(arabic,en,ar);
+    private void SetVerificationDetail(string? english, string? arabicText)
+    {
+        lastVerificationDetailEnglish = english;
+        lastVerificationDetailArabic = arabicText;
+        lastVerificationDetail = arabic ? (arabicText ?? english) : (english ?? arabicText);
+    }
+    private void SetVerificationDetailL(string english, string arabicText) => SetVerificationDetail(english, arabicText);
+    private void SetVerificationDetail(UninstallReport report) =>
+        SetVerificationDetail(report.Summary(false), report.Summary(true));
 
     public DeepUninstallerView(bool arabic, ActivityLogService activity, ApplicationInventoryService inventory, SettingsService? settingsService=null)
     {
@@ -63,6 +85,11 @@ public partial class DeepUninstallerView : UserControl
 language.Set(advancedDeepRemoval,ContentControl.ContentProperty, lang => BidiText.Localize(lang,"Advanced Deep Removal","الإزالة العميقة المتقدمة"));advancedDeepRemoval.Style=Deep.Style;advancedDeepRemoval.Margin=new Thickness(0,0,8,0);advancedDeepRemoval.Visibility=Visibility.Collapsed;
 advancedDeepRemoval.Click+=async(_,_)=>await RunRemovalActionAsync(AdvancedDeepRemovalAsync);
 DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Children.Insert(0,advancedDeepRemoval);
+        var quarantineButton=new Button{Style=(Style)Application.Current.Resources["ChromeButton"],Height=38,MinWidth=92,Margin=new Thickness(8,0,0,0),Background=Brushes.Transparent,BorderBrush=Brushes.Transparent};
+        language.Set(quarantineButton,ContentControl.ContentProperty,lang=>BidiText.Localize(lang,"Quarantine","الحجر"));
+        quarantineButton.ToolTip=L("Open Polar Quarantine and restore a quarantined item","فتح حجر Polar واستعادة عنصر محجور");
+        quarantineButton.Click+=(_,_)=>OpenQuarantine();
+        DockPanel.SetDock(quarantineButton,Dock.Right);((DockPanel)SortSelector.Parent).Children.Insert(1,quarantineButton);
         Loaded += async (_, _) => {ResetLifetime();await Refresh();};
         Unloaded += (_, _) => { cancellation.Cancel(); sizeCancellation.Cancel(); monitorCancellation?.Cancel(); directCancellation?.Cancel(); };
     }
@@ -70,6 +97,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
     {
         arabic=value;
         FlowDirection=value?FlowDirection.RightToLeft:FlowDirection.LeftToRight;
+        liveWindow?.SetLanguage(value);
         language.Refresh(value);
         ConfigureSortSelector();
         if(kindSelector!=null)
@@ -407,19 +435,32 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         await RunDirectPassAsync(advancedCard, advancedPlan);
     }
 
-    private async Task RunDirectPassAsync(ProgramCard card,RemovalPlan? retry,RemovalPlan? preparedPlan=null,IReadOnlyList<InstalledProgram>? preparedInventory=null,bool failedOfficialFallback=false)
+    private async Task RunDirectPassAsync(ProgramCard card,RemovalPlan? retry,RemovalPlan? preparedPlan=null,IReadOnlyList<InstalledProgram>? preparedInventory=null,bool failedOfficialFallback=false,RemovalOperationReporter? reporter=null)
     {
         busy=true; UpdateActions();
+        removalCancelObserved=false;
         using var cts=CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);directCancellation=cts;
         SetRemovalControl(true);
+        EnsureLiveWindow(card.Name);
+        reporter??=CreateReporter(card.Name);
+        activeReporter=reporter;
+        lastLeftoverResult=null;lastUninstallReport=null;lastQuarantinedItems=0;SetVerificationDetail(null,null);
+        operationOutcome=BatchItemOutcome.Failed;
         RemovalPlan? plan=retry??preparedPlan;
         try
         {
             var current=preparedInventory??await ReadRemovalInventoryAsync(cts.Token);
+            var analyzing=reporter.Snapshot(RemovalStage.Analyzing);
+            if(analyzing?.State != RemovalStageState.Completed)
+                reporter.Report(RemovalStage.Analyzing,RemovalStageState.Running,"Checking removal capabilities and preparing the verified plan");
             if(retry==null)
             {
                 var decision=await Task.Run(()=>SmartUninstallSelectionService.Evaluate(card.Program,current),cts.Token);
-                if(!decision.DeepEnabled||(decision.UsesOfficialUninstaller&&!failedOfficialFallback)){SetStatus(decision.Explanation);return;}
+                if(!decision.DeepEnabled||(decision.UsesOfficialUninstaller&&!failedOfficialFallback))
+                {
+                    reporter.Report(RemovalStage.Analyzing,RemovalStageState.Failed,decision.Explanation(arabic));
+                    SetStatus(decision.Explanation);return;
+                }
             }
             var engine=new RemovalEngine();
             if(plan==null)
@@ -430,6 +471,8 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
                 plan=await engine.PlanAsync(snapshot,current,true,cts.Token);
 
             }
+            reporter.Report(RemovalStage.Analyzing,RemovalStageState.Completed,"Removal plan prepared",examined:plan.Files.Count,found:plan.Files.Count+plan.Directories.Count);
+            reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Skipped,"Direct removal route; the official uninstaller is not used");
             HashSet<string>? authorizedCleanup=null;
             if(retry!=null)
             {
@@ -474,22 +517,25 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             SetStatus("Removing verified resources…","جارٍ إزالة الموارد المتحقق منها…");
             activity.Write("INFO",L("Removal plan: ","خطة الإزالة: ")+card.Name+" · "+card.Program.Publisher+" · "+(plan.Root??card.Program.Location));
             var progress=new Progress<string>(n=>SetStatus(lang => BidiText.Localize(lang,"Removed files: ","الملفات المحذوفة: ") + DisplayFormat.Directional(n,lang)));
-            var pass=await engine.ExecuteAsync(plan,current,progress,cts.Token,authorizedCleanup);
+            var pass=await engine.ExecuteAsync(plan,current,progress,cts.Token,authorizedCleanup,reporter:reporter,deferVerificationTerminal:true);
             await Task.Run(()=>
             {
                 foreach(var message in pass.Cleanup.Messages)
                     activity.Write(message.StartsWith("Removed",StringComparison.Ordinal)?"INFO":"WARNING",LocalizeRemovalMessage(message));
             });
-            await FinishDirectPassAsync(card,pass,capture,cts.Token);
+            await FinishDirectPassAsync(card,pass,capture,cts.Token,reporter);
         }
         catch(OperationCanceledException)
         {
+            removalCancelObserved=true;
+            operationOutcome=BatchItemOutcome.Manual;
             SetStatus("Removal cancelled. Completed deletions cannot be undone.","أُلغيت الإزالة. لا يمكن التراجع عن العناصر المحذوفة.");
             activity.Write("WARNING",Status.Text);
             if(plan!=null)await RetainEligibleContextAsync(card,plan);
         }
         catch(Exception ex)when(RemovalEngine.IsItemError(ex)||ex is Win32Exception)
         {
+            operationOutcome=BatchItemOutcome.Failed;
             SetStatus("Removal could not be completed. Review the Activity Log.","تعذر إكمال الإزالة. راجع سجل النشاط.");
             activity.Write("ERROR",LocalizeRemovalMessage(RemovalEngine.Reason(ex)));
             if(plan!=null)await RetainEligibleContextAsync(card,plan);
@@ -498,6 +544,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         {
             directCancellation=null;SetRemovalControl(false);busy=false;Operation.Release();
             UpdateActions();
+            if(!batchActive){FinishLiveProgram(card,operationOutcome);FinishLiveWindow();}
         }
     }
 
@@ -505,8 +552,9 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
     {
         var windows = new WindowsInventoryService().GetInstalledAsync(token);
         var games = new LauncherInventoryService().GetInstalledAsync(token);
-        await Task.WhenAll(windows, games);
-        return await Task.Run(() => InventoryMerger.Merge(windows.Result.Concat(games.Result), token), token);
+        var store = StorePackageService.GetInstalledAsync(token);
+        await Task.WhenAll(windows, games, store);
+        return await Task.Run(() => InventoryMerger.Merge(windows.Result.Concat(games.Result).Concat(store.Result), token), token);
     }
 
     private async Task RetainEligibleContextAsync(ProgramCard card,RemovalPlan plan)
@@ -531,7 +579,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         UpdateActions();
     }
 
-    private async Task FinishDirectPassAsync(ProgramCard card,RemovalPass pass,UninstallHistoryCapture? capture,CancellationToken token)
+    private async Task FinishDirectPassAsync(ProgramCard card,RemovalPass pass,UninstallHistoryCapture? capture,CancellationToken token,RemovalOperationReporter? reporter=null)
     {
         var current=await ReadRemovalInventoryAsync(token);
         var verification=UninstallVerificationService.Assess(card.Program,current);
@@ -539,7 +587,8 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         var probe=await Task.Run(()=>UninstallMonitorService.Probe(card.Program,pass.Plan.Snapshot),token);
         var report=UninstallReportService.FromProbe(card.Program,probe,pass.Cleanup,
             "Unified verified direct removal",verification.Incomplete||pass.Plan.Notes.Count>0);
-        lastDirectReport=report;
+        lastDirectReport=report;lastUninstallReport=report;SetVerificationDetail(report);
+        lastQuarantinedItems=pass.Cleanup.Quarantined;
         WriteReport(report);
         // The final inventory was already read above. Preserve the current
         // rows/context; RemoveCard publishes a verified removal and refreshes
@@ -551,17 +600,23 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             RemoveCard(card,pass.Plan.Snapshot.Executables);
             if(capture!=null)await RecordHistoryAsync(card,capture);
         }
+        else
+            reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,
+                "Removal verification did not confirm the program is completely gone");
         var remaining=await new RemovalEngine().InspectAsync(pass.Plan,current,token);
         SetAdvancedContext(card,pass.Plan,remaining.Count>0,remaining);
         DeepLeftoverResult? review=null;
-        if(gone) review=await CleanVerifiedLeftoversAsync(pass.Plan.Snapshot,current,token);
+        if(gone) review=await CleanVerifiedLeftoversAsync(pass.Plan.Snapshot,current,token,reporter);
+        lastLeftoverResult=review;
+        if(review!=null)lastQuarantinedItems+=review.Quarantined;
         SetReviewedStatus(report,review);
     }
 
     private async Task<DeepLeftoverResult?> CleanVerifiedLeftoversAsync(UninstallSnapshot snapshot,
-        IReadOnlyList<InstalledProgram> inventory,CancellationToken token)
+        IReadOnlyList<InstalledProgram> inventory,CancellationToken token,RemovalOperationReporter? reporter=null)
     {
-        if(batchActive)return null;
+        // Single and batch use this exact same engine path, scan depth,
+        // classification and apply logic. There is no batch shortcut.
         // Leftover cleanup is secondary to the already verified removal. Each
         // phase is bounded so a very large game folder can never leave the
         // window stuck, and both phases run entirely off the UI thread.
@@ -570,57 +625,122 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         {
             SetStatus("Scanning verified leftovers…","جارٍ فحص البقايا المتحقق منها…");
             var service=new DeepLeftoverService();
-            IReadOnlyList<DeepLeftoverCandidate> candidates;
+            DeepLeftoverScan scan;
             using(var scanBudget=CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 scanBudget.CancelAfter(phaseLimit);
-                try { candidates=await Task.Run(()=>service.ScanAsync(snapshot,inventory,removalVerified:true,scanBudget.Token),scanBudget.Token); }
+                try { scan=await Task.Run(()=>service.ScanWithReportAsync(snapshot,inventory,removalVerified:true,scanBudget.Token,reporter),scanBudget.Token); }
                 catch(OperationCanceledException) when(!token.IsCancellationRequested)
                 {
+                    reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete,RemovalStageState.Incomplete,"Deep leftover scan reached its time limit before cleanup");
+                    reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,"Removal verified; deep leftover scan reached its time limit");
                     SetStatus("Leftover scan reached its time limit; the verified removal result is unchanged.","بلغ فحص البقايا حدّه الزمني؛ نتيجة الإزالة المتحقق منها لم تتغير.");
                     activity.Write("WARNING",L("The post-uninstall leftover scan reached its time limit; remaining leftovers were skipped.","بلغ فحص بقايا ما بعد الإزالة حدّه الزمني؛ تم تجاوز البقايا المتبقية."));
                     return null;
                 }
             }
-            if(candidates.Count==0)return null;
-            token.ThrowIfCancellationRequested();
-            // Cleanup runs without a review page: exact Registry entries (backed
-            // up first), verified settings keys, owned data and unchanged files.
-            // Personal settings and data are never selected automatically.
-            var selected=candidates.Where(candidate=>candidate.DefaultSelected).ToList();
-            if(selected.Count==0)
+            var candidates=scan.Candidates;
+            if(scan.IsPartial)
             {
-                activity.Write("INFO",L("Only personal leftovers remain; they were preserved.","لم تبقَ إلا بقايا شخصية؛ تم الاحتفاظ بها."));
+                string reasons=string.Join(" | ",scan.PartialReasons.Take(5));
+                activity.WriteBilingual("WARNING",
+                    $"Deep leftover scan is PARTIAL ({scan.PartialReasons.Count} reason(s)); results are incomplete: {reasons}",
+                    $"فحص البقايا العميق جزئي ({DisplayFormat.Isolate(DisplayFormat.Number(scan.PartialReasons.Count))} سبب)؛ النتائج غير مكتملة: {reasons}");
+                reporter?.Report(RemovalStage.ProgramFiles,RemovalStageState.Incomplete,"Deep scan partial: "+reasons);
+                reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,
+                    "Removal verified, but the deep leftover scan was partial: "+string.Join(" | ",scan.PartialReasons.Take(3)));
+            }
+            if(candidates.Count==0)
+            {
+                reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,
+                    scan.IsPartial?"Deep scan was partial; no confirmed leftover was available for quarantine":"No verified leftover was found for quarantine");
                 return null;
             }
+            token.ThrowIfCancellationRequested();
+            var confirmed=candidates.Where(c=>c.Classification==DeepLeftoverClass.Confirmed&&c.Selectable).ToList();
+            var needsReview=candidates.Where(c=>c.Classification==DeepLeftoverClass.NeedsReview).ToList();
+            var protectedItems=candidates.Where(c=>c.Classification==DeepLeftoverClass.Protected).ToList();
+            // Automatic execution: only verified Confirmed leftovers are
+            // processed. Ambiguous/NeedsReview and Protected items are always
+            // preserved without a leftover-review dialog or manual selection.
+            var selected=new List<DeepLeftoverCandidate>(confirmed);
+            var unapproved=needsReview;
+            if(protectedItems.Count>0)
+            {
+                string sample=string.Join(" | ",protectedItems.Take(5).Select(item=>item.Category+": "+item.Path));
+                activity.WriteBilingual("INFO",
+                    $"Protected leftovers kept ({protectedItems.Count}): {sample}"+(protectedItems.Count>5?" …":""),
+                    $"احتُفظ بالبقايا المحمية ({DisplayFormat.Isolate(DisplayFormat.Number(protectedItems.Count))}): {sample}"+(protectedItems.Count>5?" …":""));
+            }
+            if(unapproved.Count>0)
+            {
+                string sample=string.Join(" | ",unapproved.Take(5).Select(item=>item.Category+": "+item.Path));
+                activity.WriteBilingual("WARNING",
+                    $"Leftovers needing explicit review were preserved ({unapproved.Count}): {sample}"+(unapproved.Count>5?" …":""),
+                    $"احتُفظ ببقايا تحتاج إلى مراجعة صريحة ({DisplayFormat.Isolate(DisplayFormat.Number(unapproved.Count))}): {sample}"+(unapproved.Count>5?" …":""));
+            }
+            if(selected.Count==0)
+            {
+                bool onlyProtected=protectedItems.Count>0&&unapproved.Count==0;
+                activity.WriteBilingual("INFO",
+                    onlyProtected?$"Only protected leftovers remain ({protectedItems.Count}); they were preserved."
+                        :$"No confirmed leftover remained for automatic processing; {unapproved.Count} uncertain item(s) and {protectedItems.Count} protected item(s) were preserved.",
+                    onlyProtected?$"لم تبقَ إلا بقايا محمية ({DisplayFormat.Isolate(DisplayFormat.Number(protectedItems.Count))})؛ تم الاحتفاظ بها."
+                        :$"لم تبقَ بقايا مؤكدة للمعالجة التلقائية؛ حُفظ {DisplayFormat.Isolate(DisplayFormat.Number(unapproved.Count))} عنصر غير مؤكد و{DisplayFormat.Isolate(DisplayFormat.Number(protectedItems.Count))} عنصر محمي.");
+                reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,"No confirmed leftover was available; uncertain and protected items were preserved");
+                var keptPaths=unapproved.Select(c=>c.Path).Concat(protectedItems.Select(c=>c.Path)).ToArray();
+                return new DeepLeftoverResult(0,keptPaths.Length,0,0,
+                    Array.Empty<string>(),keptPaths,Array.Empty<string>(),keptPaths,Array.Empty<string>())
+                {
+                    ProtectedExcluded=protectedItems.Count,ProtectedPaths=protectedItems.Select(c=>c.Path).ToArray(),
+                    NeedsReview=unapproved.Count,Partial=scan.IsPartial,PartialReasons=scan.PartialReasons
+                };
+            }
             var progress=new Progress<string>(path=>SetStatus(lang=>
-                BidiText.Localize(lang,"Removing verified leftovers… ","جارٍ حذف البقايا المتحقق منها… ")+DisplayFormat.Directional(path,lang)));
+                BidiText.Localize(lang,"Quarantining verified leftovers… ","جارٍ عزل البقايا المتحقق منها… ")+DisplayFormat.Directional(path,lang)));
             DeepLeftoverResult result;
             using(var applyBudget=CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 applyBudget.CancelAfter(phaseLimit);
-                try { result=await Task.Run(()=>service.ApplyAsync(selected,progress,applyBudget.Token),applyBudget.Token); }
+                try { result=await Task.Run(()=>service.ApplyAsync(selected,progress,applyBudget.Token,reporter,scan.IsPartial,scan.PartialReasons,deferTerminal:true),applyBudget.Token); }
                 catch(OperationCanceledException) when(!token.IsCancellationRequested)
                 {
+                    reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete,RemovalStageState.Incomplete,"Leftover processing reached its time limit");
+                    reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,"Removal verified; leftover cleanup reached its time limit");
                     SetStatus("Leftover cleanup reached its time limit; the verified removal result is unchanged.","بلغ تنظيف البقايا حدّه الزمني؛ نتيجة الإزالة المتحقق منها لم تتغير.");
                     activity.Write("WARNING",L("Post-uninstall leftover cleanup reached its time limit; some leftovers were skipped.","بلغ تنظيف بقايا ما بعد الإزالة حدّه الزمني؛ تم تجاوز بعض البقايا."));
                     return null;
                 }
             }
+            result=result with
+            {
+                ProtectedExcluded=protectedItems.Count,
+                ProtectedPaths=protectedItems.Select(c=>c.Path).ToArray(),
+                NeedsReview=unapproved.Count,
+                Partial=scan.IsPartial,
+                PartialReasons=scan.PartialReasons
+            };
             foreach(string message in result.Messages)activity.Write(result.Failed>0?"WARNING":"INFO",LocalizeRemovalMessage(message));
-            string severity=result.Failed>0?"WARNING":"INFO";
+            if(result.Failed>0)
+                reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,
+                    $"Removal verified, but {result.Failed} leftover item(s) could not be cleaned");
+            string severity=result.Failed>0||unapproved.Count>0||scan.IsPartial?"WARNING":"INFO";
             activity.WriteBilingual(severity,
-                $"Post-uninstall leftover cleanup: removed {result.Removed}, skipped {result.Skipped}, failed {result.Failed}, reclaimed {DisplayFormat.Size(result.ReclaimedBytes,false)}.",
-                $"تنظيف بقايا ما بعد الإزالة: حُذف {DisplayFormat.Isolate(DisplayFormat.Number(result.Removed))}، وتُجاوز {DisplayFormat.Isolate(DisplayFormat.Number(result.Skipped))}، وفشل {DisplayFormat.Isolate(DisplayFormat.Number(result.Failed))}، واستُرد {DisplayFormat.Size(result.ReclaimedBytes,true)}.");
+                $"Post-uninstall leftover cleanup: processed {result.Removed} (quarantined {result.Quarantined}, empty folders removed {result.Removed-result.Quarantined}), skipped {result.Skipped}, failed {result.Failed}, protected kept {result.ProtectedExcluded}, needs review {result.NeedsReview}, moved {DisplayFormat.Size(result.ReclaimedBytes,false)}, deep scan {(scan.IsPartial?"PARTIAL":"complete")}.",
+                $"تنظيف بقايا ما بعد الإزالة: عُولج {DisplayFormat.Isolate(DisplayFormat.Number(result.Removed))} (حُجر {DisplayFormat.Isolate(DisplayFormat.Number(result.Quarantined))}، وحُذفت المجلدات الفارغة {DisplayFormat.Isolate(DisplayFormat.Number(result.Removed-result.Quarantined))})، وتُجاوز {DisplayFormat.Isolate(DisplayFormat.Number(result.Skipped))}، وفشل {DisplayFormat.Isolate(DisplayFormat.Number(result.Failed))}، واحتُفظ بـ{DisplayFormat.Isolate(DisplayFormat.Number(result.ProtectedExcluded))} محمي، ويحتاج {DisplayFormat.Isolate(DisplayFormat.Number(result.NeedsReview))} إلى مراجعة، ونُقل {DisplayFormat.Size(result.ReclaimedBytes,true)}، والفحص العميق {(scan.IsPartial?"جزئي":"مكتمل")}.");
             return result;
         }
         catch(OperationCanceledException)
         {
+            reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete,RemovalStageState.Incomplete,"Post-uninstall leftover cleanup was cancelled");
+            reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,"Removal verified; leftover cleanup was cancelled");
             activity.Write("WARNING",L("Post-uninstall leftover cleanup was cancelled.","أُلغي تنظيف بقايا ما بعد الإزالة."));
             return null;
         }
         catch(Exception ex) when(RemovalEngine.IsItemError(ex)||ex is System.ComponentModel.Win32Exception)
         {
+            reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete,RemovalStageState.Failed,"Leftover cleanup stopped: "+ex.GetType().Name);
+            reporter?.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,"Removal verified; leftover cleanup stopped: "+ex.GetType().Name);
             activity.Write("WARNING",L("Post-uninstall leftover cleanup could not finish: ","تعذر إكمال تنظيف بقايا ما بعد الإزالة: ")+ex.GetType().Name);
             CrashDiagnostics.Record("Post-uninstall leftover cleanup",ex);
             return null;
@@ -636,15 +756,25 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             string failed=review.Failed>0
                 ? BidiText.Localize(lang,$" · failed {review.Failed}",$" · فشل {DisplayFormat.Isolate(DisplayFormat.Number(review.Failed))}")
                 : "";
-            string suffix=BidiText.Localize(lang,
-                $"Leftover cleanup: removed {review.Removed} · reclaimed {DisplayFormat.Size(review.ReclaimedBytes,lang)}",
-                $"تنظيف البقايا: حُذف {DisplayFormat.Isolate(DisplayFormat.Number(review.Removed))} · استُرد {DisplayFormat.Size(review.ReclaimedBytes,lang)}")+failed;
-            return baseline+" · "+suffix;
+            string reviewText=BidiText.Localize(lang,
+                $"Leftover cleanup: processed {review.Removed} · quarantined {review.Quarantined} · moved {DisplayFormat.Size(review.ReclaimedBytes,lang)}",
+                $"تنظيف البقايا: عُولج {DisplayFormat.Isolate(DisplayFormat.Number(review.Removed))} · حُجر {DisplayFormat.Isolate(DisplayFormat.Number(review.Quarantined))} · نُقل {DisplayFormat.Size(review.ReclaimedBytes,lang)}");
+            string pending=review.NeedsReview>0
+                ? BidiText.Localize(lang,$" · needs review {review.NeedsReview}",$" · يحتاج مراجعة {DisplayFormat.Isolate(DisplayFormat.Number(review.NeedsReview))}")
+                : "";
+            string kept=review.ProtectedExcluded>0
+                ? BidiText.Localize(lang,$" · protected kept {review.ProtectedExcluded}",$" · محمي محفوظ {DisplayFormat.Isolate(DisplayFormat.Number(review.ProtectedExcluded))}")
+                : "";
+            string partial=review.Partial?BidiText.Localize(lang," · deep scan partial"," · الفحص العميق جزئي"):"";
+            return baseline+" · "+reviewText+failed+pending+kept+partial;
         });
     }
 
     private string LocalizeRemovalMessage(string message)=>!arabic?message:
-        "تفاصيل الإزالة: "+message.Replace("Removed file:","حُذف الملف:").Replace("Removed folder:","حُذف المجلد:")
+        "تفاصيل الإزالة: "+message.Replace("Quarantined file:","نُقل الملف إلى الحجر:").Replace("Quarantined folder:","نُقل المجلد إلى الحجر:")
+        .Replace("Quarantined routine file:","نُقل ملف السجل/المؤقت المتحقق منه إلى الحجر:")
+        .Replace("Quarantined owned data folder:","نُقل مجلد بيانات البرنامج إلى الحجر:")
+        .Replace("Removed file:","حُذف الملف:").Replace("Removed folder:","حُذف المجلد:")
         .Replace("Removed shortcut permanently:","حُذف الاختصار المتحقق منه نهائيًا:")
         .Replace("Removed empty folder:","حُذف مجلد فارغ:").Replace("Removed remaining file:","حُذف ملف متبقٍ:")
         .Replace("Removed Registry key","حُذف مفتاح الريجستري").Replace("Removed owned data folder:","حُذف مجلد بيانات البرنامج:")
@@ -725,9 +855,15 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             token.ThrowIfCancellationRequested();
             await CompleteRemovalAsync(card, result, historyCapture, snapshot, token);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            if(operationOutcome==BatchItemOutcome.Failed)operationOutcome=BatchItemOutcome.Manual;
+            if(officialReporter!=null){officialReporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Incomplete,"Monitoring was cancelled before removal could be verified");officialReporter=null;}
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or InvalidOperationException or Win32Exception)
         {
+            operationOutcome=BatchItemOutcome.Failed;
+            if(officialReporter!=null){officialReporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Failed,"Monitoring stopped: "+ex.GetType().Name);officialReporter=null;}
             SetStatus("Unable to confirm removal. The application remains listed. Refresh after its uninstaller closes.","تعذر تأكيد الإزالة. يبقى البرنامج في القائمة. حدّثها بعد إغلاق مزيله.");
             activity.Write("WARNING",Status.Text);CrashDiagnostics.Record("Removal monitoring",ex);
         }
@@ -739,6 +875,8 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
                 monitorCancellation = null;
                 SetRemovalControl(false);
                 busy=false;ReleaseRemovalOperation();UpdateActions();
+                officialReporter=null;
+                if(!batchActive){FinishLiveProgram(card,operationOutcome);FinishLiveWindow();}
             }
         }
     }
@@ -770,6 +908,9 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         {
             SetStatus("Removal verification is incomplete: no original identity was captured.","التحقق غير مكتمل: لم تُحفظ هوية التثبيت الأصلية.");activity.Write("WARNING",Status.Text);return;
         }
+        var reporter=officialReporter??activeReporter??CreateReporter(card.Name);
+        activeReporter=reporter;
+        officialReporter=null;
         RemovalPlan? plan=officialPlan;
         try
         {
@@ -777,7 +918,14 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             {
                 operationOutcome = BatchItemOutcome.Manual;
                 var pending = UninstallReportService.FromProbe(card.Program, probe, null, probe.Detail);
+                lastUninstallReport=pending;SetVerificationDetail(pending);
                 WriteReport(pending);
+                reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Incomplete,"Steam payload verification timed out");
+                reporter.Report(RemovalStage.DirectRemoval,RemovalStageState.Skipped,"No direct-removal plan was executed after the official timeout");
+                ReportSkippedScanStages(reporter,
+                    "Official removal verification timed out; no separate leftover scan was started");
+                reporter.Report(RemovalStage.Verification,RemovalStageState.Incomplete,"Steam payload verification timed out before removal could be fully verified");
+                reporter.Report(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,"Steam payload verification timed out before leftover cleanup");
                 SetStatus(lang => pending.Summary(lang) + " · " + LocalizeProbe(probe, lang));
                 return;
             }
@@ -792,7 +940,14 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             {
                 var retained=UninstallReportService.FromProbe(card.Program,probe,null,probe.Detail);
                 WriteReport(retained);
+                reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Completed,"Official removal verified; retained Steam assets are preserved",examined:1,found:1,processed:1);
+                reporter.Report(RemovalStage.DirectRemoval,RemovalStageState.Skipped,"Retained Steam assets were preserved; no direct-removal plan was executed");
+                ReportSkippedScanStages(reporter,
+                    "Official removal verified; retained Steam assets need no separate leftover scan");
+                reporter.Report(RemovalStage.Verification,RemovalStageState.Completed,"Retained Steam assets verified and preserved",examined:1,processed:1);
+                reporter.Report(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,"Retained game assets were preserved; no leftover cleanup was required");
                 operationOutcome=BatchItemOutcome.Succeeded;
+                lastUninstallReport=retained;SetVerificationDetail(retained);
                 RemoveCard(card,original.Executables);
                 if(historyCapture!=null)await RecordHistoryAsync(card,historyCapture);
                 SetStatus(lang=>retained.Summary(lang)+" · "+LocalizeProbe(probe,lang));
@@ -801,25 +956,39 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             plan??=await new RemovalEngine().PlanAsync(original,current,false,token);
             if(!probe.Confirmed)
             {
-                if(batchActive)operationOutcome=BatchItemOutcome.Manual;
+                operationOutcome=BatchItemOutcome.Manual;
                 var incomplete=UninstallReportService.FromProbe(card.Program,probe,null,probe.Detail,true);
+                lastUninstallReport=incomplete;SetVerificationDetail(incomplete);
                 WriteReport(incomplete);
                 // Recovery is read-only until the explicit Advanced action. A
                 // managed/game root that cannot pass direct validation stays blocked.
                 if(plan.Root!=null)await RetainEligibleContextAsync(card,plan);
+                reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Incomplete,"Official removal was not verified",warnings:1);
+                reporter.Report(RemovalStage.DirectRemoval,RemovalStageState.Skipped,"Official removal was not verified; no direct-removal cleanup was started");
+                ReportSkippedScanStages(reporter,
+                    "Official removal was not verified; no separate leftover scan was started");
+                reporter.Report(RemovalStage.Verification,RemovalStageState.Incomplete,"Official removal verification was incomplete");
+                reporter.Report(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,"Official removal verification was incomplete; leftover cleanup was not started");
                 SetStatus(lang=>incomplete.Summary(lang)+" · "+LocalizeProbe(probe,lang));return;
             }
             SetStatus("Scanning eligible leftovers…","جارٍ فحص البقايا المؤهلة…");
             activity.Write("INFO",L("Verified main removal; starting authorized leftover cleanup: ","تأكدت إزالة البرنامج الأساسي؛ يبدأ تنظيف البقايا المصرح به: ")+card.Name);
             var progress=new Progress<string>(count=>SetStatus(lang => BidiText.Localize(lang,"Cleaning verified leftovers… ","جارٍ تنظيف البقايا المتحقق منها… ") + DisplayFormat.Directional(count,lang)));
             SetStatus("Cleaning verified leftovers…","جارٍ تنظيف البقايا المتحقق منها…");
-            var pass=await new RemovalEngine().ExecuteAsync(plan,current,progress,token,removalVerified:true);
+            reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Completed,"Official removal verified: main executable removed",examined:1,found:1,processed:1);
+            var pass=await new RemovalEngine().ExecuteAsync(plan,current,progress,token,removalVerified:true,reporter:reporter,deferVerificationTerminal:true);
+            lastQuarantinedItems=pass.Cleanup.Quarantined;
             foreach(var message in pass.Cleanup.Messages)activity.Write(message.StartsWith("Removed",StringComparison.Ordinal)?"INFO":"WARNING",LocalizeRemovalMessage(message));
             SetStatus("Final verification…","جارٍ التحقق النهائي…");
             var finalProbe=await Task.Run(()=>UninstallMonitorService.Probe(card.Program,original),token);
             var report=UninstallReportService.FromProbe(card.Program,finalProbe,pass.Cleanup,finalProbe.Detail,plan.Notes.Count>0);
+            lastUninstallReport=report;SetVerificationDetail(report);
             WriteReport(report);
-            if(finalProbe.Confirmed&&!finalProbe.MainExecutablePresent)
+            bool finalGone=finalProbe.Confirmed&&!finalProbe.MainExecutablePresent;
+            if(!finalGone)
+                reporter.DeferTerminal(RemovalStage.Verification,RemovalStageState.Incomplete,
+                    "Final verification did not confirm the program is completely gone");
+            if(finalGone)
             {
                 operationOutcome=BatchItemOutcome.Succeeded;
                 RemoveCard(card,original.Executables);if(historyCapture!=null)await RecordHistoryAsync(card,historyCapture);
@@ -831,11 +1000,14 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             if(recovery)advancedDeepRemoval.ToolTip=L("Eligible resources remain after cleanup. Retry only the preserved verified scope: ","بقيت موارد مؤهلة بعد التنظيف. أعد المحاولة ضمن النطاق المتحقق منه المحفوظ: ")+card.Name;
             DeepLeftoverResult? review=null;
             if(finalProbe.Confirmed&&!finalProbe.MainExecutablePresent)
-                review=await CleanVerifiedLeftoversAsync(original,current,token);
+                review=await CleanVerifiedLeftoversAsync(original,current,token,reporter);
+            lastLeftoverResult=review;
+            if(review!=null)lastQuarantinedItems+=review.Quarantined;
             SetReviewedStatus(report,review);
         }
         catch(OperationCanceledException)
         {
+            operationOutcome=BatchItemOutcome.Manual;
             if(plan!=null)await RetainEligibleContextAsync(card,plan);
             SetStatus("Cleanup cancelled. Completed deletions cannot be undone; personal data is preserved.","أُلغي التنظيف. لا يمكن التراجع عن المحذوف؛ البيانات الشخصية محفوظة.");activity.Write("WARNING",Status.Text);
         }
@@ -846,7 +1018,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         }
         finally{officialPlan=null;}
     }
-    private void RemoveCard(ProgramCard card,IReadOnlyList<string>? capturedExecutables=null)
+    private void RemoveCard(ProgramCard card,IReadOnlyList<string>? capturedExecutables=null,InstalledProgram? matchedIdentity=null)
     {
         if (List.ItemsSource is IEnumerable<ProgramCard> source)
         {
@@ -859,7 +1031,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         }
         // Publish the verified removal to the shared inventory immediately so
         // the Home count reflects it, then confirm with a fresh authoritative scan.
-        inventory.NotifyRemoved(card.Program,capturedExecutables);
+        inventory.NotifyRemoved(matchedIdentity ?? card.Program,capturedExecutables);
         _ = RefreshSharedInventoryAsync();
     }
 
@@ -893,15 +1065,155 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         if (remaining.Length != snapshot.Count) InventorySnapshotService.Save(null, remaining);
     }
 
+    private async Task RemoveStorePackageAsync(ProgramCard card,IReadOnlyList<InstalledProgram> current,CancellationToken token)
+    {
+        var live=current.FirstOrDefault(item=>StorePackageService.IsStorePackage(item)&&
+            string.Equals(item.Identifier,card.Program.Identifier,StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            if(live!=null)
+            {
+                var running=await Task.Run(()=>StorePackageService.FindRunningProcesses(live),token);
+                if(running.Count>0)
+                {
+                    SetStatus("Closing the running app automatically…","جارٍ إغلاق التطبيق قيد التشغيل تلقائيًا…");
+                    var closed=await StorePackageService.CloseRunningProcessesAsync(live,running,token);
+                    foreach(string note in closed)
+                        activity.Write(note.StartsWith("Closed ",StringComparison.Ordinal)?"INFO":"WARNING",note);
+                }
+            }
+            SetStatus("Removing the verified Microsoft Store package…","جارٍ إزالة حزمة Microsoft Store المتحقق منها…");
+            RemovalRouteReports.StoreStarted(activeReporter);
+            var capture=await history.CaptureAsync(card.Program,token:token,measureFolder:false);
+            var progress=new Progress<string>(name=>SetStatus(lang=>
+                BidiText.Localize(lang,"Removing Microsoft Store package: ","جارٍ إزالة حزمة Microsoft Store: ")+DisplayFormat.Directional(name,lang)));
+            var result=await StorePackageService.RemoveAsync(card.Program,current,progress,token);
+            foreach(string message in result.Messages)
+                activity.Write(result.Removed?"INFO":"WARNING",message);
+            if(!result.Removed)
+            {
+                operationOutcome=BatchItemOutcome.Manual;
+                SetVerificationDetailL("Microsoft Store package removal is incomplete; verification did not confirm removal.","إزالة حزمة Microsoft Store غير مكتملة؛ لم يؤكد التحقق الإزالة.");
+                RemovalRouteReports.StoreFinished(activeReporter, operationOutcome, lastVerificationDetail);
+                SetStatus("The Microsoft Store package was not removed. Close the app, refresh, then retry. Review the Activity Log.","لم تُزَل حزمة Microsoft Store. أغلق التطبيق ثم حدّث القائمة وأعد المحاولة. راجع سجل النشاط.");
+                activity.Write("WARNING",L("Microsoft Store removal did not complete: ","لم تكتمل إزالة حزمة Microsoft Store: ")+card.Name);
+                return;
+            }
+            operationOutcome=BatchItemOutcome.Succeeded;
+            var program = live ?? card.Program;
+            SetStatus("Microsoft Store package removed; checking only its exact current-user package data…","أُزيلت حزمة Microsoft Store؛ جارٍ فحص بيانات الحزمة المطابقة للمستخدم الحالي فقط…");
+            var storeService=new StoreLeftoverService();
+            StoreLeftoverScan? scan=null;
+            StoreLeftoverResult? leftovers=null;
+            try
+            {
+                scan=await storeService.ScanAsync(program,true,token);
+                token.ThrowIfCancellationRequested();
+                var cleanupProgress=new Progress<string>(path=>SetStatus(lang=>
+                    BidiText.Localize(lang,"Quarantining verified Store cache/temp file: ","جارٍ حجر ملف ذاكرة مؤقتة متحقق منه لحزمة Store: ")+
+                    DisplayFormat.Directional(Path.GetFileName(path),lang)));
+                leftovers=await storeService.QuarantineConfirmedAsync(program,scan,token,cleanupProgress);
+                foreach(string note in leftovers.Messages)
+                    activity.Write(leftovers.Failed>0?"WARNING":"INFO",note);
+                lastStoreLeftoverScan=scan;
+                lastQuarantinedItems=leftovers.Quarantined;
+            }
+            catch(OperationCanceledException)
+            {
+                var interrupted=scan??StoreLeftoverService.NotAssessed(program,
+                    "Leftover assessment was cancelled after the package registration was verified absent.");
+                lastStoreLeftoverScan=interrupted;
+                lastQuarantinedItems=0;
+                SetVerificationDetailL(
+                    "Microsoft Store package removed and verified gone; targeted leftover assessment was cancelled, so leftovers remain unchecked.",
+                    "أُزيلت حزمة Microsoft Store وتأكد زوالها؛ أُلغي التقييم الموجّه للبقايا، لذلك تبقى البقايا غير مفحوصة.");
+                RemovalRouteReports.StoreFinished(activeReporter,BatchItemOutcome.Succeeded,lastVerificationDetail,interrupted,null);
+                operationOutcome=BatchItemOutcome.Manual;
+                RemoveCard(card,null,live);
+                await RecordHistoryAsync(card,capture);
+                SetStatus("Microsoft Store package removed; leftover assessment was cancelled. Leftovers were not fully checked.","أُزيلت حزمة Microsoft Store؛ أُلغي تقييم البقايا. لم تُفحص البقايا بالكامل.");
+                activity.Write("WARNING",Status.Text);
+                return;
+            }
+            bool leftoverScopeComplete=scan.ProgramFiles.State is RemovalStageState.Completed or RemovalStageState.NotRequired or RemovalStageState.SkippedSafely &&
+                scan.AppData.State is RemovalStageState.Completed or RemovalStageState.NotRequired or RemovalStageState.SkippedSafely &&
+                scan.Registry.State is RemovalStageState.Completed or RemovalStageState.NotRequired or RemovalStageState.SkippedSafely &&
+                leftovers.Quarantine.State is RemovalStageState.Completed or RemovalStageState.NotRequired;
+            operationOutcome=leftoverScopeComplete?BatchItemOutcome.Succeeded:BatchItemOutcome.Manual;
+            SetVerificationDetailL(
+                leftoverScopeComplete
+                    ? "Microsoft Store package removed and verified gone; targeted leftover assessment finished within its reported scope and preserved personal data."
+                    : "Microsoft Store package removed and verified gone, but the targeted leftover assessment was partial or incomplete; review the reported unchecked scope.",
+                leftoverScopeComplete
+                    ? "أُزيلت حزمة Microsoft Store وتأكد زوالها؛ اكتمل التقييم الموجّه للبقايا ضمن نطاقه المذكور مع حفظ البيانات الشخصية."
+                    : "أُزيلت حزمة Microsoft Store وتأكد زوالها، لكن التقييم الموجّه للبقايا كان جزئيًا أو غير مكتمل؛ راجع النطاق غير المفحوص المذكور.");
+            RemovalRouteReports.StoreFinished(activeReporter,operationOutcome,lastVerificationDetail,scan,leftovers);
+            RemoveCard(card,null,live);
+            await RecordHistoryAsync(card,capture);
+            if(leftoverScopeComplete)
+                SetStatus(lang=>BidiText.Localize(lang,
+                    "Microsoft Store package removed and verified gone. Targeted package leftovers were checked; verified cache/temp items quarantined: ",
+                    "أُزيلت حزمة Microsoft Store وتأكد زوالها. فُحصت البقايا المطابقة للحزمة؛ عناصر الذاكرة المؤقتة المحجورة والمتحقق منها: ")+DisplayFormat.Number(leftovers.Quarantined)+
+                    BidiText.Localize(lang,". Personal data was preserved."," . حُفظت البيانات الشخصية."));
+            else
+                SetStatus("Microsoft Store package removed and verified gone, but some package leftovers were partial, unreadable or not completed. Review the live window and Activity Log.","أُزيلت حزمة Microsoft Store وتأكد زوالها، لكن بعض بقايا الحزمة كانت جزئية أو غير مقروءة أو غير مكتملة. راجع نافذة العملية وسجل النشاط.");
+            activity.Write(operationOutcome==BatchItemOutcome.Succeeded?"INFO":"WARNING",
+                L("Microsoft Store package removed: ","أُزيلت حزمة Microsoft Store: ")+card.Name+
+                L(" · quarantined cache/temp files: "," · ملفات الذاكرة المؤقتة المحجورة: ")+DisplayFormat.Isolate(DisplayFormat.Number(leftovers.Quarantined)));
+        }
+        catch(OperationCanceledException)
+        {
+            operationOutcome=BatchItemOutcome.Manual;
+            SetVerificationDetailL("Microsoft Store removal was cancelled. Refresh before retrying.","أُلغيت إزالة حزمة Microsoft Store. حدّث القائمة قبل إعادة المحاولة.");
+            RemovalRouteReports.StoreFinished(activeReporter, operationOutcome, lastVerificationDetail);
+            SetStatus("Microsoft Store removal cancelled. Refresh before retrying.","أُلغيت إزالة حزمة Microsoft Store. حدّث القائمة قبل إعادة المحاولة.");
+            activity.Write("WARNING",Status.Text);
+        }
+        catch(Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            operationOutcome=BatchItemOutcome.Failed;
+            SetVerificationDetailL("Microsoft Store removal stopped before verification.","توقفت إزالة حزمة Microsoft Store قبل التحقق.");
+            RemovalRouteReports.StoreFinished(activeReporter, operationOutcome, lastVerificationDetail);
+            SetStatus("Microsoft Store removal stopped. Review the Activity Log, refresh, then retry.","توقفت إزالة حزمة Microsoft Store. راجع سجل النشاط وحدّث القائمة ثم أعد المحاولة.");
+            activity.Write("WARNING",Status.Text+" · "+ex.GetType().Name);
+            CrashDiagnostics.Record("Microsoft Store removal",ex);
+        }
+    }
+
+    private static void ReportSkippedScanStages(RemovalOperationReporter? reporter, string reason) =>
+        RemovalRouteReports.ReportSkippedScanStages(reporter, reason);
+
+    private static void ReportBrokenRegistrationSkippedScanStages(RemovalOperationReporter? reporter)
+    {
+        reporter?.Report(RemovalStage.ProgramFiles,RemovalStageState.Skipped,
+            "Broken uninstall registration cleanup deleted no files and did not scan program files");
+        reporter?.Report(RemovalStage.AppDataProgramData,RemovalStageState.Skipped,
+            "Broken uninstall registration cleanup did not scan AppData or ProgramData");
+        reporter?.Report(RemovalStage.Registry,RemovalStageState.Skipped,
+            "Broken registration removal is reported by the direct-removal stage; no separate leftover Registry scan ran");
+        reporter?.Report(RemovalStage.ServicesAndTasks,RemovalStageState.Unsupported,
+            "Service and scheduled-task leftover scanning is not supported in this build.");
+    }
+
+    private static void ReportBrokenRegistrationCleanupSkipped(RemovalOperationReporter? reporter) =>
+        reporter?.Report(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,
+            "Broken uninstall registration cleanup deleted no files and required no quarantine");
+
     private async Task CleanBrokenRegistrationAsync(ProgramCard card,CancellationToken token)
     {
         SetStatus("Backing up and removing the broken uninstall registration…","جارٍ نسخ تسجيل إلغاء التثبيت المعطل احتياطيًا وإزالته…");
+        activeReporter?.Report(RemovalStage.DirectRemoval,RemovalStageState.Running,"Backing up and removing the broken uninstall registration");
         var result=await Task.Run(()=>BrokenRegistrationService.CleanAsync(card.Program,token:token),token);
         foreach(string message in result.Messages)
             activity.Write(result.Failed>0?"WARNING":"INFO",LocalizeRemovalMessage(message));
         if(result.RegistrationGone)
         {
             operationOutcome=BatchItemOutcome.Succeeded;
+            SetVerificationDetailL("The broken uninstall registration was backed up and removed; no files were deleted.","أُزيل تسجيل إلغاء التثبيت المعطل بعد نسخه احتياطيًا؛ لم تُحذف أي ملفات.");
+            activeReporter?.Report(RemovalStage.DirectRemoval,RemovalStageState.Completed,"Broken uninstall registration removed",examined:1,found:1,processed:1);
+            ReportBrokenRegistrationSkippedScanStages(activeReporter);
+            activeReporter?.Report(RemovalStage.Verification,RemovalStageState.Completed,"Broken uninstall registration cleanup verified",examined:1,processed:1);
+            ReportBrokenRegistrationCleanupSkipped(activeReporter);
             RemoveCard(card);
             SetStatus("The broken uninstall registration was backed up and removed. No files were deleted.","أُزيل تسجيل إلغاء التثبيت المعطل بعد نسخه احتياطيًا. لم تُحذف أي ملفات.");
             activity.Write("INFO",L("Broken uninstall registration cleaned: ","نُظّف تسجيل إلغاء التثبيت المعطل: ")+card.Name);
@@ -909,6 +1221,11 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         else
         {
             operationOutcome=BatchItemOutcome.Manual;
+            SetVerificationDetailL("The broken uninstall registration could not be removed.","تعذر إزالة تسجيل إلغاء التثبيت المعطل.");
+            activeReporter?.Report(RemovalStage.DirectRemoval,RemovalStageState.Incomplete,lastVerificationDetail,examined:1,errors:1);
+            ReportBrokenRegistrationSkippedScanStages(activeReporter);
+            activeReporter?.Report(RemovalStage.Verification,RemovalStageState.Incomplete,lastVerificationDetail,examined:1,errors:1);
+            ReportBrokenRegistrationCleanupSkipped(activeReporter);
             SetStatus("The broken uninstall registration could not be removed. Review the Activity Log.","تعذر إزالة تسجيل إلغاء التثبيت المعطل. راجع سجل النشاط.");
         }
     }
@@ -922,21 +1239,39 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         var token=preparation.Token;directCancellation=preparation;SetRemovalControl(true);
         operationOutcome=BatchItemOutcome.Failed;monitorTask=null;
         bool transferred=false,launchSucceeded=false;UninstallSnapshot? preparedSnapshot=null;busy=true;UpdateActions();
+        lastLeftoverResult=null;lastStoreLeftoverScan=null;lastUninstallReport=null;lastQuarantinedItems=0;SetVerificationDetail(null,null);
+        EnsureLiveWindow(card.Name);
+        var reporter=CreateReporter(card.Name);activeReporter=reporter;
+        if(!batchActive)liveWindow?.StartProgram(card.Name,1,1);
         activity.Write("INFO",L("Starting removal: ","بدء الإزالة: ")+DisplayFormat.Isolate(card.Name));
+        reporter.Report(RemovalStage.Analyzing,RemovalStageState.Running,"Verifying uninstall capabilities and preparing the removal scope");
         try
         {
             SetStatus("Verifying uninstall capabilities…","جارٍ التحقق من طريقة الإزالة…");
             var current=await ReadRemovalInventoryAsync(token);
             var decision=await Task.Run(()=>SmartUninstallSelectionService.Evaluate(card.Program,current),token);
             if(decision.Method is not (UninstallMethod.Deep or UninstallMethod.Games))
-            {SetStatus(decision.Explanation);activity.Write("WARNING",Status.Text);return;}
+            {operationOutcome=BatchItemOutcome.Manual;SetVerificationDetail(decision.Explanation(false),decision.Explanation(true));reporter.Report(RemovalStage.Analyzing,RemovalStageState.Failed,decision.Explanation(arabic));SetStatus(decision.Explanation);activity.Write("WARNING",Status.Text);return;}
             if(decision.GamesEnabled&&!current.Any(p=>UninstallVerificationService.Matches(p,card.Program)&&LeftoverService.EqualPath(p.Location,card.Program.Location)))
-            {SetStatus("Game installation evidence changed. Refresh before removing it.","تغيّرت بيانات تثبيت اللعبة. حدّث القائمة قبل إزالتها.");return;}
+            {operationOutcome=BatchItemOutcome.Manual;SetVerificationDetailL("Game installation evidence changed; removal was not started.","تغيّرت بيانات تثبيت اللعبة؛ لم تبدأ الإزالة.");reporter.Report(RemovalStage.Analyzing,RemovalStageState.Failed,lastVerificationDetail);SetStatus("Game installation evidence changed. Refresh before removing it.","تغيّرت بيانات تثبيت اللعبة. حدّث القائمة قبل إزالتها.");return;}
             if(decision.UsesOfficialUninstaller&&!current.Any(p=>UninstallVerificationService.Matches(p,card.Program)&&string.Equals(p.Uninstall,card.Program.Uninstall,StringComparison.OrdinalIgnoreCase)))
-            {SetStatus("The installation registration changed. Refresh before removing it.","تغيّر سجل التثبيت. حدّث القائمة قبل الإزالة.");return;}
-            if(deep!=decision.DeepEnabled){SetStatus(decision.Explanation);return;}
+            {operationOutcome=BatchItemOutcome.Manual;SetVerificationDetailL("The installation registration changed; removal was not started.","تغيّر سجل التثبيت؛ لم تبدأ الإزالة.");reporter.Report(RemovalStage.Analyzing,RemovalStageState.Failed,lastVerificationDetail);SetStatus("The installation registration changed. Refresh before removing it.","تغيّر سجل التثبيت. حدّث القائمة قبل الإزالة.");return;}
+            if(deep!=decision.DeepEnabled){operationOutcome=BatchItemOutcome.Manual;SetVerificationDetail(decision.Explanation(false),decision.Explanation(true));reporter.Report(RemovalStage.Analyzing,RemovalStageState.Failed,decision.Explanation(arabic));SetStatus(decision.Explanation);return;}
+            if(StorePackageService.IsStorePackage(card.Program))
+            {
+                reporter.Report(RemovalStage.Analyzing,RemovalStageState.Completed,
+                    "Microsoft Store package route verified and prepared",examined:1,found:1);
+                reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Skipped,
+                    "Microsoft Store package removal route; the official uninstaller is not used");
+                await RemoveStorePackageAsync(card,current,token);
+                return;
+            }
             if(deep&&!decision.GamesEnabled&&await Task.Run(()=>BrokenRegistrationService.IsBroken(card.Program,token),token))
             {
+                reporter.Report(RemovalStage.Analyzing,RemovalStageState.Completed,
+                    "Broken uninstall registration cleanup route verified",examined:1,found:1);
+                reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Skipped,
+                    "Broken uninstall registration cleanup route; the official uninstaller is not used");
                 await CleanBrokenRegistrationAsync(card,token);
                 return;
             }
@@ -976,24 +1311,43 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
                     activity.Write("INFO",L("Verified Epic shutdown; continuing the same authorized removal operation.","تأكد إغلاق Epic؛ تُستكمل عملية الإزالة المصرح بها نفسها."));
                     var service=new EpicGameRemovalService();
                     var plan=await service.PrepareAsync(card.Program,current,epicCancellation.Token);
+                    reporter.Report(RemovalStage.Analyzing,RemovalStageState.Completed,"Epic removal plan prepared",examined:1,found:1);
+                    reporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Skipped,"Epic direct removal route; the official uninstaller is not used");
+                    reporter.Report(RemovalStage.DirectRemoval,RemovalStageState.Running,"Removing verified Epic game files");
                     var progress=new Progress<string>(message=>SetStatus(lang => BidiText.Localize(lang,"Epic direct removal: ","إزالة Epic المباشرة: ") + DisplayFormat.Directional(message,lang)));
                     activity.Write("INFO",L("Epic direct removal authorized; preserving saves and files outside the installed build: ","تم تفويض إزالة Epic المباشرة مع حفظ بيانات الحفظ والملفات خارج قائمة التثبيت: ")+card.Name);
                     var epicCapture=await history.CaptureAsync(card.Program,token:epicCancellation.Token,measureFolder:false);
                     var result=await service.RemoveAsync(plan,current,progress,epicCancellation.Token);
                     foreach(var message in result.Messages)activity.Write(result.Confirmed?"INFO":"WARNING",message);
                     activity.Write("INFO",L("Epic metadata backup: ","نسخة بيانات Epic الاحتياطية: ")+result.Backup);
+                    reporter.Report(RemovalStage.DirectRemoval,result.Confirmed?RemovalStageState.Completed:RemovalStageState.Incomplete,
+                        $"Epic removal processed {result.Removed} file(s)",examined:result.Removed,found:result.Removed,processed:result.Removed,errors:result.Confirmed?0:1);
+                    ReportSkippedScanStages(reporter,
+                        "Epic direct removal route does not run a separate leftover scan");
+                    reporter.Report(RemovalStage.Verification,result.Confirmed?RemovalStageState.Completed:RemovalStageState.Incomplete,
+                        result.Confirmed?"Epic removal verified":"Epic removal verification incomplete",examined:1,processed:result.Confirmed?1:0,errors:result.Confirmed?0:1);
+                    reporter.Report(RemovalStage.QuarantineOrDelete,RemovalStageState.Skipped,
+                        result.Confirmed
+                            ? "Epic direct removal verified its file plan; no separate leftover quarantine was required"
+                            : "Epic removal was not verified; no leftover quarantine was started");
                     if(result.Confirmed)
                     {
                         operationOutcome=BatchItemOutcome.Succeeded;
+                        SetVerificationDetailL("Epic removal verified; save data was preserved.","تم التحقق من إزالة Epic؛ حُفظت بيانات الحفظ.");
                         RemoveCard(card);await RecordHistoryAsync(card,epicCapture);
                         SetStatus(lang => BidiText.Localize(lang,"Epic game files and local installation records verified as removed. Files deleted: ","تأكد حذف ملفات لعبة Epic وسجلات تثبيتها المحلية. الملفات المحذوفة: ")+DisplayFormat.Directional(DisplayFormat.Number(result.Removed),lang)+BidiText.Localize(lang,". Reopen Epic to confirm its Library view; save data was preserved.",". أعد فتح Epic للتحقق من مكتبته؛ حُفظت بيانات الحفظ."));
                     }
-                    else SetStatus("Epic removal is incomplete. Review Activity Log; no success was assumed.","إزالة Epic غير مكتملة. راجع سجل النشاط؛ لم يُفترض النجاح.");
+                    else
+                    {
+                        operationOutcome=BatchItemOutcome.Manual;
+                        SetVerificationDetailL("Epic removal verification is incomplete.","التحقق من إزالة Epic غير مكتمل.");
+                        SetStatus("Epic removal is incomplete. Review Activity Log; no success was assumed.","إزالة Epic غير مكتملة. راجع سجل النشاط؛ لم يُفترض النجاح.");
+                    }
                 }
                 catch(OperationCanceledException)
-                {SetStatus("Epic removal cancelled. Completed file deletions cannot be undone; refresh before retrying.","أُلغيت إزالة Epic. لا يمكن التراجع عن الملفات المحذوفة؛ حدّث القائمة قبل إعادة المحاولة.");activity.Write("WARNING",Status.Text);}
+                {operationOutcome=BatchItemOutcome.Manual;SetVerificationDetailL("Epic removal was cancelled.","أُلغيت إزالة Epic.");SetStatus("Epic removal cancelled. Completed file deletions cannot be undone; refresh before retrying.","أُلغيت إزالة Epic. لا يمكن التراجع عن الملفات المحذوفة؛ حدّث القائمة قبل إعادة المحاولة.");activity.Write("WARNING",Status.Text);}
                 catch(Exception error)when(LauncherMetadataDiscovery.ReadFailure(error)||error is Win32Exception)
-                {SetStatus("Epic removal stopped. Close Epic and the game, check permissions, then refresh before retrying.","توقفت إزالة Epic. أغلق Epic واللعبة، وتحقق من الصلاحيات، ثم حدّث القائمة قبل إعادة المحاولة.");CrashDiagnostics.Record("Epic removal",error);activity.Write("WARNING",Status.Text);}
+                {operationOutcome=BatchItemOutcome.Failed;SetVerificationDetailL("Epic removal stopped before verification.","توقفت إزالة Epic قبل التحقق.");SetStatus("Epic removal stopped. Close Epic and the game, check permissions, then refresh before retrying.","توقفت إزالة Epic. أغلق Epic واللعبة، وتحقق من الصلاحيات، ثم حدّث القائمة قبل إعادة المحاولة.");CrashDiagnostics.Record("Epic removal",error);activity.Write("WARNING",Status.Text);}
                 finally{directCancellation=preparation;SetRemovalControl(true);}
                 return;
             }
@@ -1009,7 +1363,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             if(deep&&!decision.UsesOfficialUninstaller)
             {
                 var prepared=officialPlan;officialPlan=null;transferred=true;
-                await RunDirectPassAsync(card,null,prepared,current);return;
+                await RunDirectPassAsync(card,null,prepared,current,reporter:activeReporter);return;
             }
             string target;IReadOnlyList<string> arguments;
             // Revalidate immediately before launch, not just when the row was selected.
@@ -1030,9 +1384,17 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
             else{process?.Dispose();officialProcessExit=null;}
             SetStatus(lang=>route?.ManualInteraction==true?BidiText.Localize(lang,"Manual action is required inside the launcher; Polar is monitoring only.","يلزم إكمال الإزالة داخل اللانشر؛ يراقب Polar النتيجة فقط."):BidiText.Localize(lang,"Official removal started. Verifying the installation state…","بدأت الإزالة الرسمية. جارٍ التحقق من حالة التثبيت…"));
             activity.Write("INFO",L("Uninstall workflow: ","مسار الإزالة: ")+card.Name+" · "+decision.Method+(route?.ManualInteraction==true?" · manual launcher interaction required":""));
+            EnsureLiveWindow(card.Name);
+            officialReporter=activeReporter??CreateReporter(card.Name);
+            activeReporter=officialReporter;
+            // Initial assessment is finished before the official uninstaller
+            // opens; it must never stay Running behind a later stage.
+            officialReporter.Report(RemovalStage.Analyzing,RemovalStageState.Completed,
+                "Uninstall route verified and removal plan prepared",examined:1,found:1);
+            officialReporter.Report(RemovalStage.OfficialUninstaller,RemovalStageState.Running,"Official uninstaller started; monitoring the installation state");
             StartMonitoring(card,snapshot,capture,true);transferred=true;
         }
-        catch(OperationCanceledException){SetStatus("Uninstall preparation cancelled.","أُلغي تجهيز الإزالة.");}
+        catch(OperationCanceledException){operationOutcome=BatchItemOutcome.Manual;SetStatus("Uninstall preparation cancelled.","أُلغي تجهيز الإزالة.");}
         catch(Exception ex)when(LauncherMetadataDiscovery.ReadFailure(ex)||ex is Win32Exception)
                 {
             if(ex is Win32Exception{NativeErrorCode:1223})
@@ -1049,7 +1411,7 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
                     DirectRemovalService.Validate(card.Program,fresh);
                     var fallback=await new RemovalEngine().PlanAsync(preparedSnapshot,fresh,true,token);
                     activity.Write("WARNING",L("The official executable is unavailable; using the authorized validated direct fallback.","المزيل الرسمي غير متاح؛ تُستخدم الإزالة المباشرة المتحقق منها ضمن التفويض."));
-                    officialPlan=null;transferred=true;await RunDirectPassAsync(card,null,fallback,fresh,true);return;
+                    officialPlan=null;officialReporter=null;transferred=true;await RunDirectPassAsync(card,null,fallback,fresh,true,activeReporter);return;
                 }
                 catch(Exception fallbackError)when(LauncherMetadataDiscovery.ReadFailure(fallbackError))
                 {activity.Write("WARNING",L("Safe direct fallback is unavailable.","الإزالة المباشرة الآمنة غير متاحة.")+" · "+fallbackError.GetType().Name);}
@@ -1060,7 +1422,12 @@ DockPanel.SetDock(advancedDeepRemoval,Dock.Right);((DockPanel)Deep.Parent).Child
         finally
         {
             directCancellation=null;
-            if(!transferred){busy=false;officialPlan=null;SetRemovalControl(false);ReleaseRemovalOperation();UpdateActions();}
+            if(!transferred)
+            {
+                officialReporter=null;
+                busy=false;officialPlan=null;SetRemovalControl(false);ReleaseRemovalOperation();UpdateActions();
+                if(!batchActive){FinishLiveProgram(card,operationOutcome);FinishLiveWindow();}
+            }
             activity.Write(transferred||operationOutcome==BatchItemOutcome.Succeeded?"INFO":"WARNING",L("Removal dispatch finished: ","انتهى بدء الإزالة: ")+DisplayFormat.Isolate(card.Name));
         }
     }

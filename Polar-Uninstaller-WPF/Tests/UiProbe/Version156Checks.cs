@@ -40,9 +40,9 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.0.157" && english?.Version == "1.0.157" && arabic?.Version == "1.0.157" &&
-              english?.Entries.Count == 4 && arabic?.Entries.Count == 4,
-            "Version is v1.0.157 and both bilingual release-note entries are embedded");
+        Check(AppInfo.Version == "1.0.158" && english?.Version == "1.0.158" && arabic?.Version == "1.0.158" &&
+              english?.Entries.Count == 14 && arabic?.Entries.Count == 14,
+            "Version is v1.0.158 and both bilingual release-note entries are embedded");
         Check(english != null && arabic != null &&
               english.Entries.All(entry => !entry.Any(character => character >= '\u0600' && character <= '\u06FF')) &&
               arabic.Entries.All(entry => entry.Any(character => character >= '\u0600' && character <= '\u06FF')) &&
@@ -263,7 +263,8 @@ internal static partial class Parts146Checks
         string settingsKey = "Software\\" + publisher + "\\" + product;
         string changedKey = "Software\\" + product;
         string backup = Path.Combine(fixture, "registry-backups");
-        var service = new DeepLeftoverService(backup);
+        string quarantineDir = Path.Combine(fixture, "quarantine");
+        var service = new DeepLeftoverService(backup, quarantineDirectory: quarantineDir);
         try
         {
             using (var key = Registry.CurrentUser.CreateSubKey(registrationKey))
@@ -334,22 +335,27 @@ internal static partial class Parts146Checks
                 "Exact uninstall registration is offered selected by default");
             Check(candidates.Count(candidate => candidate.Category == "Settings") == 2 &&
                   candidates.Any(candidate => candidate.Category == "Settings" &&
-                      candidate.Path.EndsWith(settingsKey, StringComparison.OrdinalIgnoreCase) && candidate.DefaultSelected) &&
+                      candidate.Path.EndsWith(settingsKey, StringComparison.OrdinalIgnoreCase) &&
+                      !candidate.DefaultSelected && candidate.Classification == DeepLeftoverClass.NeedsReview && candidate.Selectable) &&
                   candidates.Any(candidate => candidate.Category == "Settings" &&
-                      candidate.Path.EndsWith(changedKey, StringComparison.OrdinalIgnoreCase) && candidate.DefaultSelected),
-                "Both verified settings keys are offered once each and selected by default");
+                      candidate.Path.EndsWith(changedKey, StringComparison.OrdinalIgnoreCase) &&
+                      !candidate.DefaultSelected && candidate.Classification == DeepLeftoverClass.NeedsReview),
+                "Both verified settings keys are offered once each as Needs review and are never selected automatically");
             var ownedCandidate = candidates.SingleOrDefault(candidate => candidate.Category == "Owned data");
-            Check(ownedCandidate != null && LeftoverService.EqualPath(ownedCandidate.Path, owned) && ownedCandidate.DefaultSelected,
-                "Verified owned-data folder is offered selected by default");
+            Check(ownedCandidate != null && LeftoverService.EqualPath(ownedCandidate.Path, owned) &&
+                  !ownedCandidate.DefaultSelected && ownedCandidate.Classification == DeepLeftoverClass.NeedsReview &&
+                  ownedCandidate.Selectable && ownedCandidate.Restorable,
+                "Verified owned-data folder needs explicit review, is not selected automatically and is restorable via Quarantine");
             Check(candidates.Any(candidate => candidate.Category == "File" && candidate.Path == safeFile && candidate.DefaultSelected) &&
                   candidates.Any(candidate => candidate.Category == "File" && candidate.Path == safeNested && candidate.DefaultSelected) &&
                   candidates.Any(candidate => candidate.Category == "Folder" && LeftoverService.EqualPath(candidate.Path, safeDir) && candidate.DefaultSelected),
                 "Remaining safe files and folders are offered selected by default");
             var personalCandidates = candidates.Where(candidate => candidate.Category == "Personal data").ToArray();
-            Check(personalCandidates.Length == 2 && personalCandidates.All(candidate => !candidate.DefaultSelected) &&
+            Check(personalCandidates.Length == 2 && personalCandidates.All(candidate => !candidate.DefaultSelected &&
+                      !candidate.Selectable && candidate.Classification == DeepLeftoverClass.Protected) &&
                   personalCandidates.Any(candidate => candidate.Path == personalSettings) &&
                   personalCandidates.Any(candidate => candidate.Path == personalProfile),
-                "Personal settings and profile files inside the installation folder are listed but unchecked");
+                "Personal settings and profile files inside the installation folder are listed as Protected and cannot be selected");
 
             using (var key = Registry.CurrentUser.OpenSubKey(changedKey, true))
                 key!.SetValue("Theme", "Changed after scan");
@@ -391,6 +397,27 @@ internal static partial class Parts146Checks
             Check(result.Failed == 0 && result.Messages.Any(message => message.StartsWith("Removed exact registration", StringComparison.Ordinal)) &&
                   result.Messages.Any(message => message.StartsWith("Removed Registry key", StringComparison.Ordinal)),
                 "Reviewed removals report Registry removal results without failures");
+            var quarantine = new QuarantineService(quarantineDir);
+            var quarantinedEntries = quarantine.List();
+            Check(result.Quarantined >= 3 && quarantinedEntries.Any(entry => entry.OriginalPath == safeFile) &&
+                  quarantinedEntries.Any(entry => LeftoverService.EqualPath(entry.OriginalPath, owned)) &&
+                  result.Messages.Any(message => message.StartsWith("Quarantined owned data folder:", StringComparison.Ordinal)),
+                "Reviewed files and the owned-data folder are moved to restorable Quarantine instead of being permanently deleted");
+            var safeEntry = quarantinedEntries.Single(entry => entry.OriginalPath == safeFile);
+            Check(File.Exists(safeEntry.StoredPath), "Quarantined file payload exists in Polar Quarantine storage");
+            var restore = quarantine.RestoreAsync(safeEntry.Id);
+            Wait(restore);
+            Check(restore.Result.Success && restore.Result.Restored && File.Exists(safeFile) &&
+                  File.ReadAllText(safeFile) == "safe remaining fixture file" &&
+                  !quarantine.List().Any(entry => entry.Id == safeEntry.Id),
+                "A quarantined file is restored to its original path with identical content");
+            var ownedEntry = quarantinedEntries.Single(entry => LeftoverService.EqualPath(entry.OriginalPath, owned));
+            var restoreOwned = quarantine.RestoreAsync(ownedEntry.Id);
+            Wait(restoreOwned);
+            Check(restoreOwned.Result.Success && File.Exists(Path.Combine(owned, "owned.dat")),
+                "A quarantined owned-data folder is restored intact");
+            var registryEntry = quarantinedEntries.FirstOrDefault(entry => entry.Category == "Registry");
+            Check(registryEntry == null, "Registry entries are never listed as file-restorable quarantine items");
         }
         finally
         {
