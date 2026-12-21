@@ -25,12 +25,9 @@ Polar Uninstaller is a C# / WPF utility for 64-bit Windows 10 and 11. It removes
 
 Use **?** or **F1** outside a text field for shortcut help in File Browser and Duplicate Finder. **Ctrl+F** focuses search. With the results list focused, **Ctrl+A** selects all and **Ctrl+D** or **Esc** clears the selection. **Delete** moves selected items to the Recycle Bin, and **Shift+Delete** requests permanent deletion.
 
-### What's new in v1.0.159
+### What's new in v1.0.160
 
-- **Clearer success result.** A verified removal now always shows the green **Removed successfully** result in the Removal operation window, even when some checks are not required for the removal route or are not supported in this build.
-- **Quiet Coverage section.** Not-required and unsupported checks no longer appear as warnings, summary chips, or **Not checked** items; they are listed under **Coverage** in the details and never change the result. Only genuinely incomplete required checks are flagged.
-- **Working Registry scan.** The Registry check now actually runs and completes for every verified removal, including when another installed app shares the product name. In that case only settings keys whose values point to this installation are claimed, while keys referencing the other app or both are left alone.
-- **Independent stage results.** AppData/ProgramData and Program Files scan issues no longer mark the Registry check as incomplete; each stage now reports and displays its own result.
+- **Automatic close with countdown.** The Removal operation window now shows a **4 3 2 1** countdown beside **Close** and closes itself 4 seconds after the removal finishes. Clicking inside it or pressing any key cancels the countdown and keeps the window open for review or copying the report.
 
 See [GitHub Releases](https://github.com/Ayh-m1/Polar-Uninstaller/releases) for older versions.
 
@@ -41,7 +38,7 @@ Download the latest C# / WPF release from the [Releases page](https://github.com
 | File | How to run |
 | --- | --- |
 | `PolarUninstaller.exe` | Run the standalone portable executable directly. |
-| `PolarUninstaller-Setup-v1.0.159.exe` | Run Setup to install. |
+| `PolarUninstaller-Setup-v1.0.160.exe` | Run Setup to install. |
 
 The app includes the required runtime and asks for administrator permission, so Windows shows a User Account Control prompt. Releases are not code-signed yet, so Windows SmartScreen may warn you the first time you run a file. Verify your download first. Older Python releases are separate builds.
 
@@ -108,12 +105,9 @@ GitHub Actions builds and checks the Windows EXE and Setup, then uploads both wi
 
 تجد مساعدة الاختصارات في متصفح الملفات والبحث عن المكررات عبر زر **?** أو مفتاح ⁦F1⁩ خارج حقول النص. استخدم ⁦Ctrl+F⁩ للانتقال إلى البحث. عندما تكون قائمة النتائج نشطة، يحدد ⁦Ctrl+A⁩ الكل، ويلغي ⁦Ctrl+D⁩ أو ⁦Esc⁩ التحديد. ينقل ⁦Delete⁩ العناصر المحددة إلى السلة، ويطلب ⁦Shift+Delete⁩ حذفها نهائيًا.
 
-### ما الجديد في ⁦v1.0.159⁩
+### ما الجديد في ⁦v1.0.160⁩
 
-- **نتيجة نجاح أوضح.** تعرض الإزالة المتحقق منها الآن دائمًا نتيجة النجاح الخضراء **تمت الإزالة بنجاح** في نافذة عملية الإزالة، حتى عندما لا تكون بعض الفحوص مطلوبة لطريقة الإزالة أو غير مدعومة في هذا الإصدار.
-- **قسم تغطية هادئ.** لم تعد الفحوص غير المطلوبة وغير المدعومة تظهر كتحذيرات أو في شرائح الملخص أو ضمن عناصر **لم يُفحص**؛ بل تُعرض تحت قسم **التغطية** في التفاصيل ولا تغيّر النتيجة أبدًا. ولا تُوسم إلا الفحوص المطلوبة التي لم تكتمل فعلًا.
-- **فحص ⁦Registry⁩ يعمل الآن.** يُنفَّذ فحص ⁦Registry⁩ فعليًا ويكتمل لكل إزالة متحقق منها، بما في ذلك عند وجود تطبيق آخر مثبت يشارك اسم المنتج. وفي هذه الحالة لا تُطالَب إلا مفاتيح الإعدادات التي تشير قيمها إلى هذا التثبيت، بينما تُترك المفاتيح التي تشير إلى التطبيق الآخر أو كليهما دون مساس.
-- **نتائج مستقلة لكل مرحلة.** لم تعد مشكلات فحص ⁦AppData/ProgramData⁩ وملفات البرنامج تجعل فحص ⁦Registry⁩ غير مكتمل؛ فكل مرحلة تعرض نتيجتها الخاصة بشكل مستقل.
+- **إغلاق تلقائي مع عدّاد.** تعرض نافذة عملية الإزالة الآن عدّادًا **4 3 2 1** بجانب زر **إغلاق**، وتُغلق تلقائيًا بعد 4 ثوانٍ من انتهاء الحذف. ويؤدي النقر داخلها أو الضغط على أي مفتاح إلى إلغاء العدّاد وإبقاء النافذة مفتوحة للمراجعة أو نسخ التقرير.
 
 راجع [إصدارات GitHub](https://github.com/Ayh-m1/Polar-Uninstaller/releases) للاطلاع على الإصدارات السابقة.
 
@@ -122,7 +116,7 @@ GitHub Actions builds and checks the Windows EXE and Setup, then uploads both wi
 نزّل أحدث إصدار ⁦C# / WPF⁩ من [صفحة الإصدارات](https://github.com/Ayh-m1/Polar-Uninstaller/releases):
 
 - ⁦`PolarUninstaller.exe`⁩ — ملف تنفيذي محمول ومستقل، شغّله مباشرة.
-- ⁦`PolarUninstaller-Setup-v1.0.159.exe`⁩ — شغّله لتثبيت البرنامج.
+- ⁦`PolarUninstaller-Setup-v1.0.160.exe`⁩ — شغّله لتثبيت البرنامج.
 
 يتضمن البرنامج بيئة التشغيل المطلوبة، ويطلب صلاحيات المسؤول، لذلك ستظهر نافذة التحكم بحساب المستخدم (⁦UAC⁩). الإصدارات غير موقّعة رقميًا بعد، فقد يعرض ⁦Windows SmartScreen⁩ تحذيرًا عند أول تشغيل، فتحقق من الملف قبل تشغيله. إصدارات ⁦Python⁩ القديمة منفصلة عن هذه النسخة.
 

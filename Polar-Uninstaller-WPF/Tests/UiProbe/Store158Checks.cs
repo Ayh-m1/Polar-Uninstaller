@@ -46,13 +46,13 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.0.159" && english?.Version == "1.0.159" && arabic?.Version == "1.0.159" &&
-              english?.Entries.Count == 4 && arabic?.Entries.Count == 4,
-            "Version is v1.0.159 and both bilingual release-note entries are embedded");
-        Check(!UpdateNoticeService.ShouldShow("1.0.158", "1.0.159", true) &&
-              !UpdateNoticeService.ShouldShow(null, "1.0.159", true) &&
+        Check(AppInfo.Version == "1.0.160" && english?.Version == "1.0.160" && arabic?.Version == "1.0.160" &&
+              english?.Entries.Count == 1 && arabic?.Entries.Count == 1,
+            "Version is v1.0.160 and both bilingual release-note entries are embedded");
+        Check(!UpdateNoticeService.ShouldShow("1.0.159", "1.0.160", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.0.160", true) &&
               UpdateNoticeService.ShouldShow("1.0.155", "1.0.156", true),
-            "The one-time important update notice is suppressed for v1.0.159 only");
+            "The one-time important update notice is suppressed for v1.0.160 only");
         var storeEnglish = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(false), "1.0.158");
         var storeArabic = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(true), "1.0.158");
         Check(storeEnglish?.Entries.Any(entry => entry.Contains("Microsoft Store", StringComparison.Ordinal) &&

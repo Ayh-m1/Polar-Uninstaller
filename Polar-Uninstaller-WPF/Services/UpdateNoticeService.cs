@@ -6,10 +6,10 @@ namespace PolarUninstallerWpf.Services;
 /// </summary>
 public static class UpdateNoticeService
 {
-    public const string NoticeVersion = "1.0.159";
+    public const string NoticeVersion = "1.0.160";
 
-    // v1.0.159 ships without the one-time upgrade notice at the user's request.
-    private static readonly Version SuppressedVersion = new(1, 0, 159);
+    // v1.0.160 ships without the one-time upgrade notice at the user's request.
+    private static readonly Version SuppressedVersion = new(1, 0, 160);
 
     /// <summary>True when this launch follows an upgrade. Older settings files
     /// predate <c>LastSeenVersion</c>, so an existing settings file counts as an

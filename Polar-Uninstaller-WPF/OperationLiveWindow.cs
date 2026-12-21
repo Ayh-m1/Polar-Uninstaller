@@ -89,6 +89,14 @@ public sealed class OperationLiveWindow : Window
     private bool compactLedger, compactHero, compactEvidence;
     private bool cancelAvailable;
     private string cancelNote = "";
+    private static readonly TimeSpan DefaultAutoCloseDelay = TimeSpan.FromSeconds(4);
+    private readonly TimeSpan autoCloseDelay;
+    private DispatcherTimer? autoCloseTimer;
+    private bool autoClosePending;
+    private DateTime autoCloseDeadlineUtc;
+    private int autoCloseRemaining;
+    private FrameworkElement? autoCloseCountdownHost;
+    private TextBlock? autoCloseCountdownText;
 
     private readonly List<OperationProgramState> programs = new();
     private readonly Dictionary<string, ImageSource> resolvedIcons = new();
@@ -165,6 +173,11 @@ public sealed class OperationLiveWindow : Window
     public Button? CancelButton => cancelButton;
     public bool CancelAvailable => cancelAvailable;
     public string CancelNoteText => cancelNote;
+    public TimeSpan AutoCloseDelay => autoCloseDelay;
+    public bool AutoClosePending => autoClosePending;
+    public int AutoCloseRemainingSeconds => autoCloseRemaining;
+    public string AutoCloseCountdownText => autoCloseCountdownText?.Text ?? "";
+    public bool AutoCloseCountdownVisible => autoCloseCountdownHost is { Visibility: Visibility.Visible };
     public string ReportText { get; private set; } = "";
     public int SelectedProgramIndex => selectedIndex;
     public string HeadingText => heroHeadline.Text;
@@ -174,9 +187,10 @@ public sealed class OperationLiveWindow : Window
         string? englishTitle = null, string? arabicTitle = null,
         IReadOnlyList<InstalledProgram>? installedPrograms = null,
         Func<bool>? canCancel = null, Action? cancelRequested = null,
-        bool? motionEnabled = null, bool resolveProgramIcons = true)
+        bool? motionEnabled = null, bool resolveProgramIcons = true, TimeSpan? autoCloseDelay = null)
     {
         this.arabic = arabic;
+        this.autoCloseDelay = autoCloseDelay ?? DefaultAutoCloseDelay;
         this.englishTitle = englishTitle ?? (LooksLikeArabic(title) ? null : title);
         this.arabicTitle = arabicTitle ?? (LooksLikeArabic(title) ? title : null);
         if (string.IsNullOrWhiteSpace(this.englishTitle) && string.IsNullOrWhiteSpace(this.arabicTitle))
@@ -315,7 +329,13 @@ public sealed class OperationLiveWindow : Window
                 RefreshView();
         };
         CalmThemeBrushes.Changed += OnThemeChanged;
-        Closed += (_, _) => CalmThemeBrushes.Changed -= OnThemeChanged;
+        Closed += (_, _) =>
+        {
+            CancelAutoClose();
+            CalmThemeBrushes.Changed -= OnThemeChanged;
+        };
+        PreviewMouseDown += (_, _) => CancelAutoClose();
+        PreviewKeyDown += (_, _) => CancelAutoClose();
 
         RefreshView();
     }
@@ -535,8 +555,78 @@ public sealed class OperationLiveWindow : Window
                 NormalizeProgram(programs[i]);
                 ApplyFinishedExpansion(i);
             }
+            bool armedNow = false;
+            if (IsVisible && autoCloseDelay > TimeSpan.Zero && !autoClosePending)
+            {
+                autoClosePending = true;
+                autoCloseDeadlineUtc = DateTime.UtcNow + autoCloseDelay;
+                autoCloseRemaining = Math.Max(1, (int)Math.Ceiling(autoCloseDelay.TotalSeconds));
+                armedNow = true;
+            }
             RefreshView();
+            if (armedNow) StartAutoCloseTimer();
         });
+    }
+
+    private void StartAutoCloseTimer()
+    {
+        autoCloseTimer?.Stop();
+        var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(100)
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (!ReferenceEquals(autoCloseTimer, timer)) return;
+            if (!autoClosePending)
+            {
+                timer.Stop();
+                return;
+            }
+            TimeSpan left = autoCloseDeadlineUtc - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero)
+            {
+                timer.Stop();
+                autoCloseTimer = null;
+                autoClosePending = false;
+                if (IsVisible) Close();
+                return;
+            }
+            int seconds = Math.Max(1, (int)Math.Ceiling(left.TotalSeconds));
+            if (seconds != autoCloseRemaining)
+            {
+                autoCloseRemaining = seconds;
+                UpdateAutoCloseCountdown();
+            }
+        };
+        autoCloseTimer = timer;
+        timer.Start();
+    }
+
+    private void UpdateAutoCloseCountdown()
+    {
+        if (autoCloseCountdownText != null)
+            autoCloseCountdownText.Text = N(autoCloseRemaining);
+        if (autoCloseCountdownHost != null)
+            AutomationProperties.SetName(autoCloseCountdownHost, AutoCloseCountdownLabel());
+    }
+
+    private string AutoCloseCountdownLabel() => L(arabic,
+        autoCloseRemaining == 1 ? "The window closes in 1 second" : $"The window closes in {autoCloseRemaining} seconds",
+        autoCloseRemaining == 1 ? "تُغلق النافذة خلال ثانية واحدة" : $"تُغلق النافذة خلال {autoCloseRemaining} ثوانٍ");
+
+    private void CancelAutoClose()
+    {
+        autoCloseTimer?.Stop();
+        autoCloseTimer = null;
+        bool wasPending = autoClosePending;
+        autoClosePending = false;
+        if (wasPending && autoCloseCountdownHost != null)
+        {
+            autoCloseCountdownHost.Visibility = Visibility.Hidden;
+            autoCloseCountdownHost = null;
+            autoCloseCountdownText = null;
+        }
     }
 
     // ───────────────────────── State helpers ─────────────────────────
@@ -1993,6 +2083,8 @@ public sealed class OperationLiveWindow : Window
         footerInner.ColumnDefinitions.Clear();
         footerInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footerInner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        autoCloseCountdownHost = null;
+        autoCloseCountdownText = null;
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         string noteText;
@@ -2008,6 +2100,36 @@ public sealed class OperationLiveWindow : Window
             closeButton = close;
             buttons.Children.Add(close);
             buttons.Children.Add(new Border { Width = 10 });
+            if (autoClosePending)
+            {
+                var countdownLabel = DirectionTextBlock(N(autoCloseRemaining), 14, FontWeights.SemiBold,
+                    palette.TextMuted, 1.4);
+                countdownLabel.TextAlignment = TextAlignment.Center;
+                var countdownHost = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var countdown = new Border
+                {
+                    CornerRadius = UiRadii.ChipRadius,
+                    BorderThickness = new Thickness(1),
+                    Background = B(palette.SurfaceSubtle),
+                    BorderBrush = B(palette.Border),
+                    Padding = new Thickness(10, 0, 10, 0),
+                    MinWidth = 38,
+                    Height = 34,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = countdownLabel
+                };
+                AutomationProperties.SetAutomationId(countdown, "OpAutoCloseCountdown");
+                AutomationProperties.SetName(countdown, AutoCloseCountdownLabel());
+                countdownHost.Children.Add(countdown);
+                countdownHost.Children.Add(new Border { Width = 10 });
+                autoCloseCountdownHost = countdownHost;
+                autoCloseCountdownText = countdownLabel;
+                buttons.Children.Add(countdownHost);
+            }
 
             var copyLabel = DirectionTextBlock(L(arabic, "Copy report", "نسخ التقرير"), 14.5, FontWeights.SemiBold, palette.Text, 1.4);
             var copy = MakeButton(copyLabel, "OpCopyReport", L(arabic, "Copy report", "نسخ التقرير"),

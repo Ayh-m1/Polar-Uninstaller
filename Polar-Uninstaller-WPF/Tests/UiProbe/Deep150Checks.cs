@@ -129,7 +129,7 @@ internal static partial class Parts146Checks
             Check(Only(gameRow)&&gameCheckbox.IsChecked==true&&programCheckbox.IsChecked==false,
                 $"{arabic}: pressing the game checkbox replaces the program selection");
         }
-        Check(AppInfo.Version=="1.0.159"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==4&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==4,"All v1.0.159 changes are embedded in both languages");
+        Check(AppInfo.Version=="1.0.160"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==1&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==1,"The v1.0.160 change is embedded in both languages");
         Check(((TextBlock)main.FindName("PreviewLabel")).FontSize==11,"Sidebar credit is slightly larger");
         return Finish("Deep150");
     }

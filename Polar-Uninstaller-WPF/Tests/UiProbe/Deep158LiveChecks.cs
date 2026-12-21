@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -194,6 +195,7 @@ internal static partial class Parts146Checks
         LiveFailed158Checks();
         LiveCancelledBatch158Checks();
         LiveCancelAndMotion158Checks();
+        LiveAutoClose160Checks();
         LiveMetadataAndArabic158Checks();
         LiveNarrow158Checks();
         LiveTenPrograms158Checks();
@@ -933,6 +935,147 @@ internal static partial class Parts146Checks
               noHook.CancelNoteText == "Stopping is not available at this stage.",
             "Without a cancellation request hook the Stop button is disabled with an explanation");
         frame.Child = null;
+    }
+
+    // ───────────────────────── 5b. Auto-close after the removal finishes ─────────────────────────
+
+    private static void LiveAutoClose160Checks()
+    {
+        var headless = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, null,
+            "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false) { ShowInTaskbar = false };
+        Check(headless.AutoCloseDelay == TimeSpan.FromSeconds(4) && !headless.AutoClosePending,
+            "The removal operation window arms a 4-second auto-close only after the removal finishes");
+        headless.StartProgram(LiveAppA, 1, 1);
+        headless.FinishProgram(LiveAppA, BatchItemOutcome.Succeeded, null, LiveSummary(BatchItemOutcome.Succeeded, true));
+        headless.FinishBatch("Removed and verified.", "تمت الإزالة والتحقق.");
+        Check(headless.IsFinished && !headless.AutoClosePending,
+            "A finished window that is not shown to the user is not auto-closed behind the test harness");
+
+        bool defaultClosed = false;
+        var defaults = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, null,
+            "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false, resolveProgramIcons: false)
+        {
+            Left = -4000, Top = -4000, Width = 600, Height = 460, ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        defaults.Closed += (_, _) => defaultClosed = true;
+        try
+        {
+            defaults.Show();
+            Pump();
+            defaults.StartProgram(LiveAppA, 1, 1);
+            defaults.FinishProgram(LiveAppA, BatchItemOutcome.Succeeded, null, LiveSummary(BatchItemOutcome.Succeeded, true));
+            defaults.FinishBatch("Removed and verified.", "تمت الإزالة والتحقق.");
+            defaults.UpdateLayout();
+            Pump();
+            var countdown = LiveFind<Border>(defaults.FooterHost, "OpAutoCloseCountdown");
+            var countdownHost = countdown == null ? null : VisualTreeHelper.GetParent(countdown);
+            var countdownText = countdown == null ? null : LiveDescendants<TextBlock>(countdown).FirstOrDefault();
+            var close = defaults.CloseButton;
+            var copy = defaults.CopyReportButton;
+            var panel = close == null ? null : VisualTreeHelper.GetParent(close) as Panel;
+            bool besideClose = panel != null && countdownHost is UIElement host && copy != null &&
+                ReferenceEquals(VisualTreeHelper.GetParent(countdownHost), panel) &&
+                panel.Children.IndexOf(close!) + 2 == panel.Children.IndexOf(host) &&
+                panel.Children.IndexOf(copy) == panel.Children.IndexOf(host) + 1;
+            Check(defaults.IsFinished && defaults.AutoClosePending && defaults.AutoCloseCountdownVisible &&
+                  LivePlain(defaults.AutoCloseCountdownText).Trim() == "4" &&
+                  defaults.AutoCloseRemainingSeconds == 4 && besideClose &&
+                  countdown is { CornerRadius: var badgeRadius } && badgeRadius == UiRadii.ChipRadius &&
+                  countdownText is not null && LivePlain(countdownText.Text).Trim() == "4",
+                $"A finished window shows a 4-second countdown badge immediately beside Close (text='{LivePlain(defaults.AutoCloseCountdownText)}', visible={defaults.AutoCloseCountdownVisible}, besideClose={besideClose})");
+            defaults.Close();
+            Pump();
+            Check(defaultClosed, "Closing the finished window manually cancels its countdown and closes it");
+        }
+        finally
+        {
+            if (defaults.IsVisible) defaults.Close();
+        }
+
+        bool autoClosed = false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var live = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, null,
+            "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false, resolveProgramIcons: false,
+            autoCloseDelay: TimeSpan.FromMilliseconds(1150))
+        {
+            Left = -4000, Top = -4000, Width = 600, Height = 460, ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        live.Closed += (_, _) => autoClosed = true;
+        try
+        {
+            live.Show();
+            Pump();
+            live.StartProgram(LiveAppA, 1, 1);
+            live.FinishProgram(LiveAppA, BatchItemOutcome.Succeeded, null, LiveSummary(BatchItemOutcome.Succeeded, true));
+            live.FinishBatch("Removed and verified.", "تمت الإزالة والتحقق.");
+            Pump();
+            Check(live.IsFinished && live.AutoClosePending && LivePlain(live.AutoCloseCountdownText).Trim() == "2",
+                $"A shown operation window starts its visible countdown as soon as the removal finishes (countdown='{LivePlain(live.AutoCloseCountdownText)}')");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!autoClosed && watch.Elapsed < TimeSpan.FromSeconds(6))
+            {
+                if (live.AutoClosePending)
+                {
+                    string shown = LivePlain(live.AutoCloseCountdownText).Trim();
+                    if (shown.Length > 0) seen.Add(shown);
+                }
+                Pump();
+                System.Threading.Thread.Sleep(15);
+            }
+            Check(autoClosed && !live.IsVisible && !live.AutoClosePending &&
+                  seen.Contains("2") && seen.Contains("1"),
+                $"The countdown ticks down one number per second before the window closes itself (seen={string.Join(",", seen.OrderBy(item => item))})");
+        }
+        finally
+        {
+            if (live.IsVisible) live.Close();
+        }
+
+        bool keptOpen = false, heldClosed = false;
+        var held = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, null,
+            "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false, resolveProgramIcons: false,
+            autoCloseDelay: TimeSpan.FromMilliseconds(250))
+        {
+            Left = -4000, Top = -4000, Width = 600, Height = 460, ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        held.Closed += (_, _) => heldClosed = true;
+        try
+        {
+            held.Show();
+            Pump();
+            held.StartProgram(LiveAppA, 1, 1);
+            held.FinishProgram(LiveAppA, BatchItemOutcome.Succeeded, null, LiveSummary(BatchItemOutcome.Succeeded, true));
+            held.FinishBatch("Removed and verified.", "تمت الإزالة والتحقق.");
+            Pump();
+            bool shown = held.AutoCloseCountdownVisible;
+            var source = PresentationSource.FromVisual(held);
+            if (source != null)
+                held.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape)
+                {
+                    RoutedEvent = Keyboard.PreviewKeyDownEvent
+                });
+            Pump();
+            Check(shown && !held.AutoClosePending && !held.AutoCloseCountdownVisible,
+                "Pressing a key in the finished window cancels the countdown and hides it");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromMilliseconds(450))
+            {
+                Pump();
+                System.Threading.Thread.Sleep(15);
+            }
+            keptOpen = !heldClosed && held.IsVisible && held.IsFinished && !held.AutoClosePending;
+            Check(keptOpen,
+                "Clicking or pressing a key in the finished window keeps it open for review or copying the report");
+        }
+        finally
+        {
+            if (held.IsVisible) held.Close();
+        }
+        Pump();
+        Check(heldClosed, "The held-open finished window still closes normally when the user closes it");
     }
 
     // ───────────────────────── 6. Program metadata, store package ID, Arabic/BIDI ─────────────────────────

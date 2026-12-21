@@ -1,5 +1,14 @@
 ﻿[
   {
+    "version": "1.0.160",
+    "en": [
+      "Improvements: The Removal operation window now closes itself automatically 4 seconds after the removal finishes, with a visible 4 3 2 1 countdown beside Close, instead of staying open; clicking or pressing a key inside it cancels the countdown and keeps it open for review."
+    ],
+    "ar": [
+      "تحسينات: تُغلق نافذة عملية الإزالة تلقائيًا بعد 4 ثوانٍ من انتهاء الحذف بدل أن تبقى مفتوحة، مع عدّاد ظاهر 4 3 2 1 بجانب زر الإغلاق؛ ويؤدي النقر داخلها أو الضغط على أي مفتاح إلى إلغاء العدّاد وإبقائها مفتوحة للمراجعة."
+    ]
+  },
+  {
     "version": "1.0.159",
     "en": [
       "Fixes: The Registry check now actually scans and finishes for every verified removal, including when another installed application shares the product name; unrelated keys are left alone instead of skipping the whole check.",
