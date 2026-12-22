@@ -86,6 +86,6 @@ internal static partial class Parts146Checks
             slow.CancelWork();Wait(pending);
             Check(((Button)slow.FindName("RefreshButton")).IsEnabled,"Explicit cancellation recovers the refresh button AR="+ar);
         }
-        Check(AppInfo.Version=="1.0.150","Version stays v1.0.150");return Finish("A");
+        Check(AppInfo.Version=="1.1.0","Version stays v1.1.0");return Finish("A");
     }
 }

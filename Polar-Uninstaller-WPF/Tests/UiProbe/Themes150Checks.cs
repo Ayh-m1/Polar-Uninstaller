@@ -16,11 +16,28 @@ internal static partial class Parts146Checks
         {
             ["Emerald"] = "الزمردي", ["Purple"] = "البنفسجي", ["Crimson"] = "القرمزي", ["Teal"] = "الفيروزي"
         };
-        string[] original = ["Midnight Champagne", "Blue", "Black", "White", "Beige", "Pure Black", "Espresso", "Rose Noir"];
+        var newThemes = new Dictionary<string, string>
+        {
+            [ThemeCatalog.SignatureTheme] = "ضوء السراج",
+            ["Obsidian Gold"] = "أسود وذهبي",
+            ["Oasis"] = "الواحة",
+            ["Dawn Sand"] = "رمال الفجر"
+        };
+        var arabicNames = new Dictionary<string, string>
+        {
+            ["Obsidian Gold"] = "أسود وذهبي", ["Lamplight"] = "ضوء السراج", ["Oasis"] = "الواحة", ["Dawn Sand"] = "رمال الفجر",
+            ["Midnight Champagne"] = "شامبانيا منتصف الليل", ["Blue"] = "الأزرق", ["Black"] = "الأسود", ["White"] = "الأبيض",
+            ["Beige"] = "البيج", ["Espresso"] = "إسبريسو", ["Rose Noir"] = "الوردي الداكن", ["Pure Black"] = "الأسود الداكن",
+            ["Emerald"] = "الزمردي", ["Purple"] = "البنفسجي", ["Crimson"] = "القرمزي", ["Teal"] = "الفيروزي"
+        };
+        string[] galleryOrder =
+        [
+            "Obsidian Gold", "Lamplight", "Oasis", "Dawn Sand", "Midnight Champagne", "Blue", "Black", "White",
+            "Beige", "Pure Black", "Espresso", "Rose Noir", "Emerald", "Purple", "Crimson", "Teal"
+        ];
         var settings = (SettingsService)Field(main, "settingsService")!;
         var picker = (ComboBox)main.FindName("ThemePicker");
         var host = (ContentControl)main.FindName("PageContent");
-        var sidebar = (Border)main.FindName("Side");
         var corner = (System.Windows.Shapes.Rectangle)Field(main, "backgroundTopLeft")!;
         var log = (Control)main.FindName("Log");
         var content = (FrameworkElement)main.Content;
@@ -49,6 +66,7 @@ internal static partial class Parts146Checks
             encoder.Save(output);
         }
 
+        var applyThemes = added.Concat(newThemes).ToDictionary(pair => pair.Key, pair => pair.Value);
         foreach (bool arabic in new[] { false, true })
         {
             string locale = arabic ? "ar" : "en";
@@ -58,14 +76,17 @@ internal static partial class Parts146Checks
             Invoke(main, "ToggleThemeGallery", main, new RoutedEventArgs());
             var gallery = (ThemeGalleryView)Field(main, "themeGallery")!;
             var cards = ((Panel)gallery.FindName("Cards")).Children.OfType<Button>().ToArray();
-            Check(cards.Length == 12 && cards.Select(card => ((string)card.ToolTip).Split(" · ")[0])
-                .SequenceEqual(original.Concat(added.Keys)), $"{locale}: gallery displays all 12 themes in order");
+            Check(cards.Length == galleryOrder.Length && cards.Select(card => ((string)card.ToolTip).Split(" · ")[0])
+                .SequenceEqual(galleryOrder), $"{locale}: gallery displays all {galleryOrder.Length} themes in order");
+            Check(cards.Select(card => ((string)card.ToolTip).Split(" · ")[1])
+                .SequenceEqual(galleryOrder.Select(name => arabicNames[name])),
+                $"{locale}: every theme card carries its localized Arabic name");
             Layout();
             var scroll = (ScrollViewer)gallery.FindName("GalleryScroll");
             scroll.ScrollToBottom();
             Layout();
             SavePreview($"Gallery-{locale}");
-            foreach (var (name, arabicName) in added)
+            foreach (var (name, arabicName) in applyThemes)
             {
                 if (((FrameworkElement)main.FindName("ThemeGalleryHost")).Visibility != Visibility.Visible)
                     Invoke(main, "ToggleThemeGallery", main, new RoutedEventArgs());
@@ -80,15 +101,20 @@ internal static partial class Parts146Checks
                 Check(Equals(picker.SelectedItem, name) && new SettingsService(Path.Combine(root, "settings")).Load().Theme == name,
                     $"{locale}: {name} applies and persists to disk");
                 var lighting = (RadialGradientBrush)corner.Fill;
-                Check(BrushColor(sidebar.Background).A == 0
-                    && lighting.Center == blueLighting.Center && lighting.GradientOrigin == blueLighting.GradientOrigin
-                    && lighting.RadiusX == blueLighting.RadiusX && lighting.RadiusY == blueLighting.RadiusY
-                    && lighting.GradientStops.Select(stop => (stop.Offset, stop.Color.A))
-                        .SequenceEqual(blueLighting.GradientStops.Select(stop => (stop.Offset, stop.Color.A))),
-                    $"{locale}: {name} corner lighting follows Blue's falloff across the sidebar");
+                bool lampTheme = name is ThemeCatalog.SignatureTheme or ThemeCatalog.OpeningTheme;
+                Check(lampTheme
+                        ? lighting.Center == new Point(.5, -.12) && lighting.GradientOrigin == new Point(.5, -.12)
+                            && lighting.RadiusX == .62 && lighting.RadiusY == .75
+                        : lighting.Center == blueLighting.Center && lighting.GradientOrigin == blueLighting.GradientOrigin
+                            && lighting.RadiusX == blueLighting.RadiusX && lighting.RadiusY == blueLighting.RadiusY
+                            && lighting.GradientStops.Select(stop => (stop.Offset, stop.Color.A))
+                                .SequenceEqual(blueLighting.GradientStops.Select(stop => (stop.Offset, stop.Color.A))),
+                    lampTheme
+                        ? $"{locale}: {name} uses the single lamp glow above the window"
+                        : $"{locale}: {name} corner lighting follows Blue's falloff across the window");
                 Check(BrushColor(log.Background) == Parse(palette.Background) && Resource("LogInfo") == Parse(palette.Dim)
                     && Resource("ChromeAccent") == Parse(palette.Accent)
-                    && Resource("ChromeSecondaryAccent") == Parse(palette.HoverAccent!)
+                    && Resource("ChromeSecondaryAccent") == Parse(palette.HoverAccent ?? palette.SecondaryAccent ?? palette.Accent)
                     && CalmThemeBrushes.Contrast(Resource("ChromeAccentText"), Resource("AccentButtonBackground")) >= 4.5
                     && CalmThemeBrushes.Contrast(Resource("CalmHoverIcon"), Resource("CalmNavHoverFill")) >= 3,
                     $"{locale}: {name} applies log, accent and legible hover resources");

@@ -79,6 +79,20 @@ internal static partial class Parts146Checks
 
             if (!arabic)
             {
+                var viewToggle=(Button)Field(view,"viewToggle")!;
+                static System.Windows.Shapes.Path? ToggleIcon(Button button) =>
+                    (button.Content as Canvas)?.Children.OfType<System.Windows.Shapes.Path>().SingleOrDefault();
+                static int FigureCount(System.Windows.Shapes.Path? icon) =>
+                    icon?.Data is Geometry geometry ? PathGeometry.CreateFromGeometry(geometry).Figures.Count : -1;
+                var cardsIcon=ToggleIcon(viewToggle);
+                Check((bool)Field(view,"cards")! && FigureCount(cardsIcon)==3 &&
+                    viewToggle.ToolTip?.ToString()?.Contains("list view", StringComparison.OrdinalIgnoreCase)==true,
+                    "Card view shows the three-line list icon and its switch label");
+                if((bool)Field(view,"cards")!){viewToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();}
+                var rowsIcon=ToggleIcon(viewToggle);
+                Check(!(bool)Field(view,"cards")! && FigureCount(rowsIcon)==4 &&
+                    viewToggle.ToolTip?.ToString()?.Contains("cards view", StringComparison.OrdinalIgnoreCase)==true,
+                    "List view switches the icon to a four-square grid and its switch label");
                 Gesture(a, ModifierKeys.Control);
                 view.Measure(new Size(900, 650));
                 view.Arrange(new Rect(0, 0, 900, 650));

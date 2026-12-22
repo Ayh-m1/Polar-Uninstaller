@@ -27,6 +27,9 @@ internal static partial class Parts146Checks
         Check(new[] { "CaptionMinimize", "CaptionMaximize", "CaptionClose", "ThemeButton", "UpdateButton", "LangButton" }
             .Select(name => (Button)main.FindName(name)).All(WindowChrome.GetIsHitTestVisibleInChrome),
             "Window controls and existing header actions are excluded from caption dragging");
+        Check(((Button)main.FindName("UpdateButton")).Visibility == Visibility.Visible,
+            "The title bar update status button is visible again");
+        Check(AppInfo.OfficialServices, "Startup update checks are enabled for the title bar button");
         var size = new Size(850, 620);
         foreach (bool rtl in new[] { false, true })
         {

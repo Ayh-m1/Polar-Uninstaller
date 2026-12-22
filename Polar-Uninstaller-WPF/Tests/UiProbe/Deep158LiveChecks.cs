@@ -74,6 +74,23 @@ internal static partial class Parts146Checks
         LiveArrange(frame);
     }
 
+    private static Button? LiveDetailsToggle(FrameworkElement frame) =>
+        LiveFind<Button>(frame, "OpDetailsToggle");
+
+    private static bool LiveDetailsOpen(FrameworkElement frame) =>
+        LiveDetailsToggle(frame)?.Content is TextBlock label && label.Text is "Hide details" or "إخفاء التفاصيل";
+
+    private static string LiveChipText(FrameworkElement frame) =>
+        string.Concat(LiveDescendants<TextBlock>(LiveFind<Border>(frame, "OpLiveChip")!).Select(block => block.Text));
+
+    private static void LiveOpenDetails(OperationLiveWindow live, FrameworkElement frame)
+    {
+        if (LiveDetailsOpen(frame)) return;
+        if (LiveDetailsToggle(frame) is not { } toggle) throw new InvalidOperationException("Details toggle missing");
+        LiveClick(toggle);
+        LiveArrange(frame);
+    }
+
     /// <summary>Detaches the window's content into a headless fixed-size frame so the
     /// real visual tree (layout, wrapping, clipping, templates) can be measured without
     /// showing a native window. Must be called once per window.</summary>
@@ -238,20 +255,30 @@ internal static partial class Parts146Checks
         var frame = LiveMount(live, 1000, 900);
         var initialView = live.CurrentView!;
         var hero = LiveFind<Border>(frame, "OpHero")!;
-        var heroStatus = LiveFind<Border>(frame, "OpHeroStatus")!;
-        var heroStatusTexts = LiveDescendants<TextBlock>(heroStatus).ToArray();
-        Check(hero.CornerRadius == UiRadii.HeroRadius && hero.Padding == new Thickness(28) &&
-              LiveFind<Border>(frame, "OpHeroStatus") is not null &&
-              heroStatus.CornerRadius == UiRadii.ChipRadius && LiveDescendants<Path>(heroStatus).Any() &&
-              heroStatusTexts.Length == 1 && heroStatusTexts[0].Text == OperationStatusInfo.ProgramStatusLabel(OperationProgramStatus.Queued, false) &&
-              heroStatusTexts[0].FontSize == 13 && heroStatusTexts[0].FontWeight == FontWeights.SemiBold,
-            "Hero card is a 20px rectangle with 28px padding; the 8px status label pairs an icon with a 13px/600 text label");
-        Check(live.HeroHeadlineText.FontSize == 32 && live.HeroHeadlineText.FontWeight == FontWeights.Bold &&
+        Check(hero.Background == Brushes.Transparent && hero.Padding == new Thickness(0, 4, 0, 0) &&
+              LiveFind<Border>(frame, "OpHeroStatus") is null &&
+              LiveDescendants<LampRing>(frame).Count() == 1 &&
+              LiveDetailsToggle(frame) is { Content: TextBlock toggleLabel } && toggleLabel.Text == "Show details" &&
+              live.ProgramCardElement is not null && LiveFind<Border>(frame, "OpProgramCard") is null &&
+              live.LedgerCards.Count == 0 && live.StageCards.Count == 0,
+            "Initial hero is a quiet centered ring-and-result panel; details stay collapsed behind a Show details toggle");
+        Check(live.HeroHeadlineText.FontSize == 28 && live.HeroHeadlineText.FontWeight == FontWeights.Bold &&
               live.HeroHeadlineText.Text == initialView.Headline && live.HeroHeadlineText.TextWrapping == TextWrapping.Wrap &&
-              live.HeroSummaryText.FontSize == 16.5 && Math.Abs(live.HeroSummaryText.LineHeight - 16.5 * 1.8) < 0.05,
-            "Hero headline is 32/700 and the summary is 16.5px wrapping text at 1.8 line-height");
+              live.HeroHeadlineText.TextAlignment == TextAlignment.Center &&
+              live.HeroSummaryText.FontSize == 15.5 && Math.Abs(live.HeroSummaryText.LineHeight - 15.5 * 1.7) < 0.05 &&
+              live.HeroSummaryText.TextAlignment == TextAlignment.Center,
+            "Hero headline is centered 28/700 and the summary is centered 15.5px wrapping text at 1.7 line-height");
         Check(LiveDescendants<TextBlock>(frame).Count(block => block.Text == initialView.Headline) == 1,
             "The result headline sentence appears exactly once, in the hero only");
+
+        LiveClick(LiveDetailsToggle(frame)!);
+        LiveArrange(frame);
+        var openedToggle = LiveDetailsToggle(frame);
+        Check(LiveDetailsOpen(frame) && openedToggle is { MinHeight: 44 } &&
+              openedToggle.Content is TextBlock openedLabel && openedLabel.Text == "Hide details" &&
+              LiveChromeRadius(openedToggle) == UiRadii.ButtonRadius &&
+              LiveFind<Border>(frame, "OpProgramCard") is not null,
+            "Show details opens the program card, ledger and timeline and flips its label to Hide details");
 
         var programCard = LiveFind<Border>(frame, "OpProgramCard")!;
         var programName = LiveFind<TextBlock>(frame, "OpProgramName")!;
@@ -317,17 +344,16 @@ internal static partial class Parts146Checks
         reporter.Updated += snapshot => live.Update(snapshot);
 
         Check(live.CurrentView!.Status == OperationProgramStatus.Running &&
-              LiveFind<Border>(frame, "OpLiveChip") is not null && live.LiveDots.Count == 1 &&
-              live.LiveDots[0].Width == 9 && live.LiveDots[0].HasAnimatedProperties &&
-              LiveFind<TextBlock>(frame, "OpLiveChipText") is { } liveChipText &&
-              liveChipText.Text.StartsWith("Now:", StringComparison.Ordinal) &&
-              AutomationProperties.GetLiveSetting(liveChipText) == AutomationLiveSetting.Polite,
-            "Starting a program shows a pulsing 9px live chip with aria-live polite and a truthful waiting message");
+              LiveFind<Border>(frame, "OpLiveChip") is { } liveChip && live.LiveDots.Count == 0 &&
+              AutomationProperties.GetLiveSetting(liveChip) == AutomationLiveSetting.Polite &&
+              LiveDescendants<Path>(liveChip).Any() &&
+              LiveChipText(frame).StartsWith("Now:", StringComparison.Ordinal),
+            "Starting a program shows a polite live chip with an icon and a truthful waiting message (no circular dot)");
 
         LiveReport(reporter, live, RemovalStage.Analyzing, RemovalStageState.Running, "Checking removal capabilities");
         LiveRelayout(live, frame);
         Check(live.CurrentView!.Stages[0].IsRunning && live.CurrentView.CurrentStep is { Length: > 0 } step &&
-              LivePlain(LiveFind<TextBlock>(frame, "OpLiveChipText")!.Text).Contains(step, StringComparison.Ordinal) &&
+              LivePlain(LiveChipText(frame)).Contains(step, StringComparison.Ordinal) &&
               live.StageCards[0].Expanded && live.StageCards.Skip(1).All(card => !card.HeaderButton.IsEnabled) &&
               LiveFind<StackPanel>(frame, "OpStageBody_AnalyzeProgram") is not null,
             "The active stage auto-expands with its purpose, sub-checks and numbers; pending stages stay locked and cannot be expanded");
@@ -689,6 +715,11 @@ internal static partial class Parts146Checks
               view.Ledger.CoverageItems.All(item => !item.Contains("Shared libraries", StringComparison.Ordinal)) &&
               view.Ledger.CoverageTargets.Contains(RemovalStage.ServicesAndTasks),
             "A clean run with only unsupported or not-required checks shows No errors and No warnings, with no not-run warning chip; those checks live in Coverage");
+        Check(!LiveDetailsOpen(frame) && LiveFind<Border>(frame, "OpProgramCard") is null &&
+              live.LedgerCards.Count == 0 && live.StageCards.Count == 0 &&
+              LiveDetailsToggle(frame) is { Content: TextBlock quietLabel } && quietLabel.Text == "Show details",
+            "A clean completed run stays quiet: details are collapsed behind Show details by default");
+        LiveOpenDetails(live, frame);
         Check(live.LedgerCards.Count == 2 && LiveFind<Border>(frame, "OpLedgerNotChecked") is null &&
               live.CoverageSection is { CornerRadius: var noticeRadius } coverage &&
               noticeRadius == UiRadii.NoticeRadius &&
@@ -754,12 +785,12 @@ internal static partial class Parts146Checks
               view.Ledger.RemovedTone == OperationTone.Danger && view.Ledger.RemovedLabel == "Removal" &&
               view.Ledger.RemovedHeading == "Removal could not be verified",
             "Failed run is danger-toned everywhere and its ledger says removal could not be verified instead of claiming success");
-        var heroStatus = LiveFind<Border>(frame, "OpHeroStatus")!;
-        Check(LiveBrushColor(heroStatus.Background) == live.Palette.DangerTint &&
-              LiveDescendants<Path>(heroStatus).Any(path => LiveBrushColor(path.Stroke) == live.Palette.Danger) &&
-              LiveDescendants<TextBlock>(heroStatus).Any(block => block.Text == "Operation failed" &&
-                  LiveBrushColor(block.Foreground) == live.Palette.Danger),
-            "The hero status label is danger-toned with its icon and text (status is never color-only)");
+        var failedResult = LiveFind<TextBlock>(frame, "OpProgramResult");
+        var failedResultRow = failedResult == null ? null : VisualTreeHelper.GetParent(failedResult) as StackPanel;
+        Check(LiveDetailsOpen(frame) && failedResult != null && failedResult.Text == "Operation failed" &&
+              LiveBrushColor(failedResult.Foreground) == live.Palette.Danger &&
+              failedResultRow != null && LiveDescendants<Path>(failedResultRow).Any(path => LiveBrushColor(path.Stroke) == live.Palette.Danger),
+            "A failed run opens its details automatically; the program card result label is danger-toned with its icon and text (status is never color-only)");
         Check(view.Chips.Any(chip => chip.Text == "1 error" && chip.Tone == OperationTone.Danger && chip.Icon == "x") &&
               view.Chips.Any(chip => chip.Text == "No warnings" && chip.Tone == OperationTone.Success),
             "Failure chips report the real error count in danger tone and No warnings in success tone");
@@ -811,6 +842,9 @@ internal static partial class Parts146Checks
               live.ProgramTabs.All(tab => tab.MinHeight == 44) &&
               live.ProgramTabs.All(tab => LiveChromeRadius(tab) == UiRadii.TabButtonRadius),
             "Program tabs sit in a 12px-radius track with 4px padding; each tab button is a 44px-tall 9px-radius rectangle");
+        Check(!LiveDetailsOpen(frame) && live.StageCards.Count == 0,
+            "Queued programs keep the report details collapsed and quiet by default");
+        LiveOpenDetails(live, frame);
         Check(live.StageCards.All(card => !card.Expanded && !card.HeaderButton.IsEnabled),
             "Queued programs show only pending, non-expandable stages");
 
@@ -900,9 +934,10 @@ internal static partial class Parts146Checks
               LiveBrushColor(cancel.BorderBrush) == live.Palette.Danger &&
               LiveDescendants<TextBlock>(cancel).Any(block => LiveBrushColor(block.Foreground) == live.Palette.Danger),
             "Cancel is a danger-outline rectangular button enabled when the host reports cancellation is available, with guidance text");
-        Check(live.LiveDots.Count == 1 && !live.LiveDots[0].HasAnimatedProperties &&
-              LiveDescendants<Path>(frame).All(path => !(path.RenderTransform is RotateTransform rotate && rotate.HasAnimatedProperties)),
-            "With motion disabled the live dot and spinner never animate");
+        var cancelChip = LiveFind<Border>(frame, "OpLiveChip");
+        Check(live.LiveDots.Count == 0 && cancelChip is not null &&
+              LiveDescendants<Path>(cancelChip).All(path => !(path.RenderTransform is RotateTransform rotate && rotate.HasAnimatedProperties)),
+            "With motion disabled the live chip icon never animates");
         LiveClick(live.CancelButton!);
         LiveRelayout(live, frame);
         Check(cancelCalls == 1, "Clicking Stop operation invokes the host cancellation request");
@@ -1094,6 +1129,7 @@ internal static partial class Parts146Checks
         reporter.Updated += snapshot => live.Update(snapshot);
         LiveReport(reporter, live, RemovalStage.Analyzing, RemovalStageState.Running, "Checking package registration");
         LiveRelayout(live, frame);
+        LiveOpenDetails(live, frame);
 
         var view = live.CurrentView!;
         Check(view.PublisherText == "Contoso Studios" &&
@@ -1111,7 +1147,7 @@ internal static partial class Parts146Checks
                   block.Text == "Contoso.PaintStudioPro_8wekyb3d8bbwe" && block.FlowDirection == FlowDirection.LeftToRight &&
                   block.FontFamily.Source.Contains("Cascadia")),
             "English program card keeps publisher/meta LTR and the Store package id appears as an LTR monospace 10px code chip in Analyze");
-        LiveAssertRectangular(frame, allowLiveDot: true, "store running");
+        LiveAssertRectangular(frame, allowLiveDot: false, "store running");
         frame.Child = null;
 
         // Arabic window with the same store package and a bilingual explanation.
@@ -1126,17 +1162,17 @@ internal static partial class Parts146Checks
               arabic.FontFamily == (FontFamily)app.Resources["TajawalFont"] &&
               live.FontFamily == (FontFamily)app.Resources["InterFont"],
             "Arabic window is RTL with an Arabic title and Tajawal font (Inter for English), while theme layers and logo stay LTR");
+        LiveOpenDetails(arabic, arabicFrame);
         var arabicView0 = arabic.CurrentView!;
-        var arHeroStatusChip = LiveFind<Border>(arabicFrame, "OpHeroStatus");
-        var arHeroStatusText = arHeroStatusChip == null ? null : LiveDescendants<TextBlock>(arHeroStatusChip).FirstOrDefault();
+        var arProgramResult = LiveFind<TextBlock>(arabicFrame, "OpProgramResult");
         Check(arabicView0.StatusLabel == OperationStatusInfo.ProgramStatusLabel(OperationProgramStatus.Queued, true) &&
               OperationViewBuilder.ContainsArabic(arabicView0.StatusLabel) &&
-              arHeroStatusText is not null &&
-              OperationViewBuilder.ContainsArabic(arHeroStatusText.Text) &&
-              arHeroStatusText.FlowDirection == FlowDirection.RightToLeft &&
+              arProgramResult is not null && arProgramResult.Text == arabicView0.StatusLabel &&
+              OperationViewBuilder.ContainsArabic(arProgramResult.Text) &&
+              arProgramResult.FlowDirection == FlowDirection.RightToLeft &&
               LiveFind<TextBlock>(arabicFrame, "OpHeroHeadline") is { } heroHeadlineAr &&
               OperationViewBuilder.ContainsArabic(heroHeadlineAr.Text) && heroHeadlineAr.FlowDirection == FlowDirection.RightToLeft,
-            "Arabic hero status and headline are localized, contain real Arabic text and flow right-to-left");
+            "Arabic program status and headline are localized, contain real Arabic text and flow right-to-left");
         var arabicProgramName = LiveFind<TextBlock>(arabicFrame, "OpProgramName")!;
         var arabicPublisher = LiveFind<TextBlock>(arabicFrame, "OpProgramPublisher")!;
         var arabicMeta = LiveFind<TextBlock>(arabicFrame, "OpProgramMeta")!;
@@ -1150,12 +1186,7 @@ internal static partial class Parts146Checks
         var arCard = LiveFind<Border>(arabicFrame, "OpProgramCard")!;
         var arIconTile = LiveFind<Border>(arabicFrame, "OpProgramIcon")!;
         var arResultText = LiveFind<TextBlock>(arabicFrame, "OpProgramResult")!;
-        var arHero = LiveFind<Border>(arabicFrame, "OpHero")!;
         var arCardBox = LiveBounds(arCard, arabicFrame);
-        var arHeroBox = LiveBounds(arHero, arabicFrame);
-        var arHeroGrid = (Grid)VisualTreeHelper.GetParent(arCard);
-        var arTextColumn = arHeroGrid.Children.OfType<StackPanel>().First();
-        var arTextColumnBox = LiveBounds(arTextColumn, arabicFrame);
         var arResultRow = (StackPanel)VisualTreeHelper.GetParent(arResultText);
         var arContentLeft = arCardBox.Left + 16;
         Check(arabicProgramName.TextAlignment == TextAlignment.Right &&
@@ -1163,9 +1194,10 @@ internal static partial class Parts146Checks
               arabicMeta.TextAlignment == TextAlignment.Right &&
               Math.Abs(LiveBounds(arIconTile, arabicFrame).Left - arContentLeft) < 2.5 &&
               Math.Abs(LiveBounds(arResultRow, arabicFrame).Left - arContentLeft) < 2.5 &&
-              Math.Abs(arCardBox.Right - (arHeroBox.Right - 29)) < 2.5 &&
-              Math.Abs(arCardBox.Left - (arTextColumnBox.Right + 24)) < 2.5,
-            $"Arabic program card mirrors the English card: it hugs the outer edge, keeps a 24px gap from the text, and the icon, name, publisher, meta and status align to the leading (right) edge (card={arCardBox}, hero={arHeroBox}, text={arTextColumnBox}, icon={LiveBounds(arIconTile, arabicFrame)}, resultRow={LiveBounds(arResultRow, arabicFrame)})");
+              arCardBox.Width > 400 &&
+              LiveBounds(arIconTile, arabicFrame).Right <= arCardBox.Right - 16 &&
+              LiveBounds(arResultRow, arabicFrame).Right <= arCardBox.Right - 16,
+            $"Arabic program card sits in the full-width details area, keeps its icon and status inside the card padding, and aligns name, publisher and meta to the right (card={arCardBox}, icon={LiveBounds(arIconTile, arabicFrame)}, resultRow={LiveBounds(arResultRow, arabicFrame)})");
         Check(arabic.StageCards.All(card => card.View.Title == RemovalSummaryStages.Title(card.Stage, true) &&
                   OperationViewBuilder.ContainsArabic(card.View.Title)) &&
               arabic.StageBarTitleText is { } arBarTitle && OperationViewBuilder.ContainsArabic(arBarTitle.Text) &&
@@ -1228,7 +1260,7 @@ internal static partial class Parts146Checks
         var arIconPaths = LiveDescendants<Path>(arabicFrame).ToArray();
         Check(arIconPaths.Length > 0 && arIconPaths.All(path => path.FlowDirection == FlowDirection.LeftToRight),
             $"Arabic status icons are not mirrored by RTL ({arIconPaths.Length} vector icons keep their true orientation)");
-        LiveAssertRectangular(arabicFrame, allowLiveDot: true, "arabic running");
+        LiveAssertRectangular(arabicFrame, allowLiveDot: false, "arabic running");
 
         // Language switching on an open window flips direction, font and all text.
         arabic.SetLanguage(false);
@@ -1251,9 +1283,8 @@ internal static partial class Parts146Checks
         Pump();
         arabic.SetLanguage(false);
         Pump();
-        var finishedStatusChip = LiveFind<Border>(arabicFrame, "OpHeroStatus");
-        var finishedStatusText = finishedStatusChip == null ? "" :
-            string.Concat(LiveDescendants<TextBlock>(finishedStatusChip).Select(block => block.Text));
+        var finishedResult = LiveFind<TextBlock>(arabicFrame, "OpProgramResult");
+        var finishedStatusText = finishedResult?.Text ?? "";
         Check(!arabic.IsArabic && arabic.FlowDirection == FlowDirection.LeftToRight &&
               arabic.Title == "Removal operation — Paint Studio Pro" &&
               arabic.CurrentView!.Status == OperationProgramStatus.CompletedWithNotes &&
@@ -1261,7 +1292,7 @@ internal static partial class Parts146Checks
               finishedStatusText == "Completed with notes" &&
               arabic.HeroHeadlineText.Text == "The program was removed, with notes to review" &&
               arabic.CloseButton is not null && arabic.CancelButton is null,
-            $"A finished live window still switches to English when the app language changes after the operation ends (title='{arabic.Title}', status='{arabic.CurrentView.StatusLabel}', chip='{finishedStatusText}')");
+            $"A finished live window still switches to English when the app language changes after the operation ends (title='{arabic.Title}', status='{arabic.CurrentView.StatusLabel}', result='{finishedStatusText}')");
         arabic.SetLanguage(true);
         Pump();
         Check(arabic.IsArabic && arabic.FlowDirection == FlowDirection.RightToLeft &&
@@ -1323,11 +1354,14 @@ internal static partial class Parts146Checks
               coverageBox.Top > boxes[2].Top + boxes[2].Height && coverageBox.Right <= 560 - 30,
             "Below 760px the three ledger cards and the Coverage section stack into one column inside the content padding");
         var programCard = LiveFind<Border>(frame, "OpProgramCard")!;
-        var heroHeadline = LiveFind<TextBlock>(frame, "OpHeroHeadline")!;
-        Check(LiveBounds(programCard, frame).Top >= LiveBounds(heroHeadline, frame).Bottom &&
-              Math.Abs(LiveBounds(programCard, frame).Left - LiveBounds(heroHeadline, frame).Left) < 1 &&
-              LiveBounds(programCard, frame).Width <= 470,
-            "Below 700px the program card drops beneath the hero text and spans the column");
+        var detailsToggle = LiveDetailsToggle(frame)!;
+        var programCardBox = LiveBounds(programCard, frame);
+        var toggleBox = LiveBounds(detailsToggle, frame);
+        var contentBox = LiveBounds(live.ContentColumn, frame);
+        Check(LiveDetailsOpen(frame) && programCardBox.Top >= toggleBox.Bottom - 0.5 &&
+              Math.Abs(programCardBox.Left - contentBox.Left) <= 1 &&
+              programCardBox.Width <= contentBox.Width + 1 && programCardBox.Width > 400,
+            "At 560px the auto-opened details place the program card beneath the details toggle, spanning the content column");
         var scanCard = live.StageCards.Single(card => card.Stage == RemovalSummaryStage.ScanAndCleanLeftovers);
         Check(scanCard.Expanded && LiveBounds((FrameworkElement)scanCard.Card, frame).Right <= 560 - 30,
             "Timeline stage cards stay inside the 560px window");
@@ -1378,13 +1412,14 @@ internal static partial class Parts146Checks
         frame.Child = null;
     }
 
-    // ───────────────────────── 9. All 12 themes, contrasts, live switch ─────────────────────────
+    // ───────────────────────── 9. All themes, contrasts, live switch ─────────────────────────
 
     private static void LiveTheme158Checks()
     {
         var picker = (ComboBox)main.FindName("ThemePicker");
         string[] themes = ThemeCatalog.All.Keys.ToArray();
-        Check(themes.Length == 12, "theme catalog exposes all 12 themes for the Deep Uninstall matrix");
+        Check(themes.Length == 16 && themes.Length == ThemeCatalog.All.Count,
+            "theme catalog exposes all 16 themes for the Deep Uninstall matrix");
 
         var live = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, null,
             "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false) { ShowInTaskbar = false };
@@ -1583,7 +1618,7 @@ internal static partial class Parts146Checks
               OperationViewBuilder.IsPermanentLimitationMessage(OperationViewBuilder.PERMANENT_LIMITATIONS[0].StageMessage),
             "Permanent services/tasks notice is localized in English and Arabic and recognised by its engine limitation message");
 
-        // Screenshot matrix: 12 themes x 2 locales x 5 states at 1000x900.
+        // Screenshot matrix: every theme x 2 locales x 5 states at 1000x900.
         foreach (bool arabic in new[] { false, true })
         {
             string locale = arabic ? "ar" : "en";
@@ -1649,7 +1684,7 @@ internal static partial class Parts146Checks
         }
 
         Check(produced.Count == themes.Length * 2 * 5 + 2,
-            $"rendered {produced.Count} Deep Uninstall operation screenshots across all 12 themes x AR/EN states (1000x900) plus 560px narrow states");
+            $"rendered {produced.Count} Deep Uninstall operation screenshots across all {themes.Length} themes x AR/EN states (1000x900) plus 560px narrow states");
     }
 
     private static OperationLiveWindow BuildLiveScenario(bool arabic, string state, double? narrowWidth = null)

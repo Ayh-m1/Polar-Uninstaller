@@ -81,12 +81,13 @@ internal static class Keyboard145Checks
         Pump();Check(logged==0,"Tip, dialog, keyboard education and selection commands add no visible Activity Log events");
         settings.Save(settings.Load() with{SelectionTipDismissed=true,DuplicateSort="Name",DuplicateSortAscending=true});Invoke(window,"SaveSettings");Check(settings.Load().SelectionTipDismissed&&settings.Load().DuplicateSort=="Name","Theme/sidebar settings saves preserve dismissal and other pages' sort preferences");
         var deep=new DeepUninstallerView(false,log,new ApplicationInventoryService(),settings);((ComboBox)deep.FindName("SortSelector")).SelectedIndex=2;Check(settings.Load().SelectionTipDismissed,"Deep sort save cannot reset the education preference");
-        var credit=(Button)window.FindName("SidebarVersion");var label=(TextBlock)window.FindName("PreviewLabel");var community=(StackPanel)window.FindName("CommunityNav");
+        var credit=(Button)window.FindName("SidebarVersion");var label=(TextBlock)window.FindName("PreviewLabel");
         Check(label.Text=="v"+AppInfo.Version+" · "+AppInfo.Publisher&&label.FlowDirection==FlowDirection.LeftToRight,"Credit keeps the dynamic original text and LTR direction");
-        Check(ReferenceEquals(label.Parent,credit)&&ReferenceEquals(credit.Parent,community.Parent)&&((Panel)credit.Parent).Children.IndexOf(credit)>((Panel)community.Parent).Children.IndexOf(community),"Credit appears once below Feedback in the bottom community area");
-        var rootView=(FrameworkElement)window.FindName("Root");Layout(rootView,1200,320);Pump();rootView.UpdateLayout();var sidebar=(ScrollViewer)window.FindName("SidebarScroll");Check(sidebar.ScrollableHeight>0,"Short sidebar scrolls instead of clipping community/version controls");
+        Check(ReferenceEquals(label.Parent,credit)&&credit.Parent is DockPanel&&((DockPanel)credit.Parent).Children.Contains(credit)&&window.FindName("CommunityNav") is null,"Credit appears once in the Activity Log header without the retired sidebar community block");
+        var rootView=(FrameworkElement)window.FindName("Root");Layout(rootView,1200,320);Pump();rootView.UpdateLayout();var navTrack=(Border)window.FindName("NavTrack");
+        Check(navTrack!=null&&navTrack.ActualHeight>0&&credit.ActualWidth>0&&window.FindName("SidebarScroll") is null,"Top navigation and version credit fit without a collapsible sidebar");
         Invoke(window,"OpenVersionNotes",credit,new RoutedEventArgs());Check((string)Field(window,"page")! =="whatsnew","Version credit opens the existing What's New page");
-        Invoke(window,"ToggleSidebar",window.FindName("Toggle"),new RoutedEventArgs());Check(credit.Visibility==Visibility.Collapsed,"Collapsed sidebar hides the entire version control");Invoke(window,"ToggleSidebar",window.FindName("Toggle"),new RoutedEventArgs());
+        Check(window.FindName("Toggle") is null&&(string)Field(window,"page")! =="whatsnew","Top tabs replace the retired sidebar toggle");
         var picker=(ComboBox)window.FindName("ThemePicker");
         double L(string hex){var c=(Color)ColorConverter.ConvertFromString(hex);double F(byte b){double v=b/255d;return v<=.04045?v/12.92:Math.Pow((v+.055)/1.055,2.4);}return .2126*F(c.R)+.7152*F(c.G)+.0722*F(c.B);}
         foreach(var theme in ThemeCatalog.All)
@@ -94,9 +95,9 @@ internal static class Keyboard145Checks
             picker.SelectedItem=theme.Key;double foreground=L(theme.Value.Dim);bool aa=new[]{theme.Value.Background,theme.Value.Card}.All(color=>(Math.Max(foreground,L(color))+.05)/(Math.Min(foreground,L(color))+.05)>=4.5);
             Check(aa&&((SolidColorBrush)label.Foreground).Color==((SolidColorBrush)app.Resources["HomeDimBrush"]).Color,"Hint/credit use AA theme dim text in "+theme.Key);
         }
-        picker.SelectedItem=ThemeCatalog.DefaultTheme;Set(window,"arabic",true);Invoke(window,"Render",false,true);Layout(rootView,1200,750);Render(rootView,"sidebar-ar",1200,750);
-        Check(label.FlowDirection==FlowDirection.LeftToRight&&label.Text.StartsWith("v"+AppInfo.Version),"Arabic sidebar never reorders version/publisher");
-        Check(AppInfo.Version=="1.0.150","Release version is v1.0.150");
+        picker.SelectedItem=ThemeCatalog.DefaultTheme;Set(window,"arabic",true);Invoke(window,"Render",false,true);Layout(rootView,1200,750);
+        Check(label.FlowDirection==FlowDirection.LeftToRight&&label.Text.StartsWith("v"+AppInfo.Version),"Arabic window never reorders version/publisher");
+        Check(AppInfo.Version=="1.1.0","Release version is v1.1.0");
         Console.WriteLine($"{checks} checks, {failures} failures. Offscreen only; no deletion, installer, real application removal or welcome windows. Renders: {root}");return failures==0?0:1;
     }
 }

@@ -152,8 +152,14 @@ internal static class LauncherExpansionChecks
             }
             foreach(var pair in new[]{("Services/LauncherInventoryService.cs","internal static void ScanSteam("),("Services/UninstallMonitorService.cs","private static IEnumerable<string> SteamRoots(")})
             {
-                string before=Extract(Path.Combine(original,pair.Item1.Replace('/','_')+".bak"),pair.Item2),after=Extract(Path.Combine(project,pair.Item1),pair.Item2);
-                Check(before==after,"Unchanged Steam method: "+pair.Item2);
+                string after=Extract(Path.Combine(project,pair.Item1),pair.Item2);
+                string beforePath=Path.Combine(original,pair.Item1.Replace('/','_')+".bak");
+                if(File.Exists(beforePath))
+                {
+                    string before=Extract(beforePath,pair.Item2);
+                    Check(before==after,"Unchanged Steam method: "+pair.Item2);
+                }
+                else Check(after.Contains(pair.Item2,StringComparison.Ordinal)&&after.Contains('{'),"Steam method remains readable: "+pair.Item2);
             }
             string retained=Directory.CreateDirectory(Path.Combine(root,"steam-fixture","steamapps","common","Retained Images")).FullName;
             string image=Path.Combine(retained,"cached.png");

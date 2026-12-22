@@ -137,6 +137,17 @@ public sealed class OperationLiveWindow : Window
     private readonly List<LiveStageCard> stageCards = new();
     private readonly List<LiveCheckRow> checkRows = new();
 
+    // These outlive every rebuild of the report, so the ring never restarts halfway.
+    private readonly LampRing ring = new(300, closed: true) { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock sizeValue = new() { FontSize = 46, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel ringHost = new();
+    private readonly Grid surface;
+    private readonly Dictionary<RemovalSummaryStage, OperationCheckStatus> shownStages = new();
+    private int ringProgram = -1;
+    private OperationProgramStatus? ringStatus;
+    private ImageSource? ringIcon;
+    private bool? detailsOpen;
+
     private bool pendingScrollToTop;
     private string? pendingBringAutomationId;
 
@@ -198,7 +209,7 @@ public sealed class OperationLiveWindow : Window
         this.canCancel = canCancel;
         this.cancelRequested = cancelRequested;
         this.resolveProgramIcons = resolveProgramIcons;
-        motionAllowed = motionEnabled ?? (SystemParameters.ClientAreaAnimation && !SystemParameters.IsRemoteSession);
+        motionAllowed = motionEnabled ?? Motion.Enabled;
         palette = OperationPalette.FromResources(Application.Current?.Resources ?? new ResourceDictionary());
 
         for (int i = 0; i < programNames.Count; i++)
@@ -222,7 +233,18 @@ public sealed class OperationLiveWindow : Window
         MinWidth = 500;
         MinHeight = 420;
         WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
-        if (owner != null) Owner = owner;
+        if (owner != null)
+        {
+            Owner = owner;
+            // Cover the main window so the removal is the only thing on screen. It stays a normal window: move it, resize it.
+            if (owner.WindowState == WindowState.Maximized) WindowState = WindowState.Maximized;
+            else if (owner.WindowState == WindowState.Normal && owner.ActualWidth > 0)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = owner.Left; Top = owner.Top;
+                Width = Math.Max(MinWidth, owner.ActualWidth); Height = Math.Max(MinHeight, owner.ActualHeight);
+            }
+        }
         ShowInTaskbar = false;
         FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         SetResourceReference(Control.BackgroundProperty, "ChromeBackground");
@@ -303,7 +325,11 @@ public sealed class OperationLiveWindow : Window
         DockPanel.SetDock(footerHost, Dock.Bottom);
         dock.Children.Add(footerHost);
         dock.Children.Add(scroll);
-        Content = new Grid { Children = { themeBackground, dock } };
+        surface = new Grid { Children = { themeBackground, dock } };
+        Content = surface;
+        ringHost.Children.Add(ring);
+        ringHost.Children.Add(sizeValue);
+        Loaded += (_, _) => Motion.Enter(scroll, 24, 0, 420);
 
         SourceInitialized += (_, _) =>
         {
@@ -490,6 +516,7 @@ public sealed class OperationLiveWindow : Window
             state.Detail = null;
             state.Result = null;
             state.Started = true;
+            shownStages.Clear();
             ClearExpansionFor(programIndex);
             activeProgram = programName;
             selectedIndex = programIndex;
@@ -874,8 +901,15 @@ public sealed class OperationLiveWindow : Window
         if (views.Count > 1)
             contentColumn.Children.Add(BuildProgramSelector(views));
         contentColumn.Children.Add(BuildHero(currentView));
-        contentColumn.Children.Add(BuildLedgerSection(currentView));
-        contentColumn.Children.Add(BuildTimelineSection(currentView));
+        // Anything that needs attention opens by itself; a clean run stays quiet until asked.
+        bool open = detailsOpen ?? (currentView.IsFinished && currentView.Tone is OperationTone.Warning or OperationTone.Danger);
+        contentColumn.Children.Add(BuildDetailsToggle(open));
+        if (open)
+        {
+            if (programCard != null) contentColumn.Children.Add(programCard);
+            contentColumn.Children.Add(BuildLedgerSection(currentView));
+            contentColumn.Children.Add(BuildTimelineSection(currentView));
+        }
 
         BuildFooter(currentView, views);
 
@@ -1007,139 +1041,121 @@ public sealed class OperationLiveWindow : Window
 
     // ───────────────────────── Hero ─────────────────────────
 
+    private FrameworkElement BuildDetailsToggle(bool open)
+    {
+        string text = open ? L(arabic, "Hide details", "إخفاء التفاصيل") : L(arabic, "Show details", "عرض التفاصيل");
+        var label = DirectionTextBlock(text, 14, FontWeights.SemiBold, palette.Text, 1.5);
+        var button = MakeButton(label, "OpDetailsToggle", text, UiRadii.ButtonRadius, 44, new Thickness(22, 0, 22, 0),
+            palette.Surface, palette.Text, palette.Border, palette.SurfaceSubtle, palette.BorderStrong,
+            palette.Accent, () => { detailsOpen = !open; RefreshView(); }, stretchContent: false);
+        button.HorizontalAlignment = HorizontalAlignment.Center;
+        button.Margin = new Thickness(0, 22, 0, 18);
+        return button;
+    }
+
+    /// <summary>One quarter of the ring per real stage. Colour means that stage has reported its result.</summary>
+    private void UpdateRing(OperationProgramView view)
+    {
+        ring.SetSegments(view.Stages.Select(stage => stage.Status switch
+        {
+            OperationCheckStatus.Done => palette.Success,
+            OperationCheckStatus.Partial or OperationCheckStatus.Unsupported => palette.Warning,
+            OperationCheckStatus.Failed => palette.Danger,
+            OperationCheckStatus.NotRequired => palette.TextMuted,
+            _ => (Color?)null
+        }).ToArray());
+        ring.Spin(view.IsRunning);
+
+        resolvedIcons.TryGetValue(view.Name, out var icon);
+        if (ringProgram == view.Index && ringStatus == view.Status && ReferenceEquals(ringIcon, icon)) return;
+        bool changedNow = ringProgram == view.Index && ringStatus != view.Status;
+        ringProgram = view.Index; ringStatus = view.Status; ringIcon = icon;
+
+        var middle = new Grid { Width = 130, Height = 130, FlowDirection = FlowDirection.LeftToRight };
+        FrameworkElement picture = icon != null
+            ? new Image { Source = icon, Width = 96, Height = 96, Stretch = Stretch.Uniform }
+            : MakeIcon("package", 84, palette.Accent, 1.4);
+        picture.HorizontalAlignment = HorizontalAlignment.Center;
+        picture.VerticalAlignment = VerticalAlignment.Center;
+        middle.Children.Add(picture);
+        ring.Middle.Content = middle;
+
+        bool removed = view.IsFinished && view.Ledger.Removed;
+        if (removed)
+        {
+            var mark = MakeIcon(view.Tone == OperationTone.Success ? "check" : "alert", 92, palette.Tone(view.Tone), 1.8);
+            mark.HorizontalAlignment = HorizontalAlignment.Center;
+            mark.VerticalAlignment = VerticalAlignment.Center;
+            middle.Children.Add(mark);
+            if (changedNow) { Motion.Fade(picture, 0, 0, 320); Motion.Appear(mark, 220, 200); Motion.Pop(mark); }
+            else picture.Opacity = 0;
+            if (changedNow && view.Tone == OperationTone.Success) Decor.Burst(surface, ring);
+        }
+
+        // The engine does not measure reclaimed space, so this is labelled as the program's own registered size.
+        long bytes = removed && view.Info?.SizeKb is long kilobytes and > 0 and <= long.MaxValue / 1024 ? kilobytes * 1024 : 0;
+        sizeValue.Visibility = bytes > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (bytes > 0)
+        {
+            void Show(double value) => LocalizedPresentation.SetRuns(sizeValue, DisplayFormat.Size((long)value, arabic));
+            if (changedNow) Motion.Count(0, bytes, Show, 1200); else Show(bytes);
+        }
+    }
+
     private FrameworkElement BuildHero(OperationProgramView view)
     {
-        Color tone = palette.Tone(view.Tone);
-        Color tint = palette.Tint(view.Tone);
-        var heroGrid = new Grid();
-        var hero = new Border
-        {
-            CornerRadius = UiRadii.HeroRadius,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(28),
-            Background = B(palette.Surface),
-            BorderBrush = B(palette.Border),
-            ClipToBounds = true,
-            Child = heroGrid
-        };
+        var hero = new Border { Background = Brushes.Transparent, Padding = new Thickness(0, 4, 0, 0) };
         AutomationProperties.SetAutomationId(hero, "OpHero");
         heroCard = hero;
+        BuildProgramCard(view);
+        programCard!.Margin = new Thickness(0, 0, 0, 22);
 
-        var textCol = new StackPanel();
-
-        // Status label row.
-        var statusRow = new ReleaseNotesWrapPanel { HorizontalGap = 8, VerticalGap = 8 };
-        string statusIcon = view.Status switch
+        var column = new StackPanel { MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch };
+        hero.Child = column;
+        if (ringHost.Parent is Panel previous) previous.Children.Remove(ringHost);
+        column.Children.Add(ringHost);
+        sizeValue.Foreground = B(palette.Text);
+        UpdateRing(view);
+        if (sizeValue.Visibility == Visibility.Visible)
         {
-            OperationProgramStatus.Completed => "check",
-            OperationProgramStatus.CompletedWithNotes => "alert",
-            OperationProgramStatus.Failed => "x",
-            OperationProgramStatus.Cancelled => "minus",
-            OperationProgramStatus.Skipped => "minus",
-            OperationProgramStatus.Running => "spinner",
-            _ => "pending"
-        };
-        var statusChip = MakeChip(view.StatusLabel, tone, tint, 13, true, statusIcon, "OpHeroStatus", palette.ToneBorder(view.Tone));
-        statusRow.Children.Add(statusChip);
-        textCol.Children.Add(statusRow);
+            var sizeLabel = DirectionTextBlock(L(arabic, "size of the program you removed", "حجم البرنامج الذي أُزيل"), 14, FontWeights.Normal, palette.TextMuted, 1.5);
+            Centre(sizeLabel);
+            column.Children.Add(sizeLabel);
+        }
 
-        // Headline.
-        heroHeadline = DirectionTextBlock(view.Headline, 32, FontWeights.Bold, palette.Text, 1.35);
+        heroHeadline = DirectionTextBlock(view.Headline, 28, FontWeights.Bold, palette.Text, 1.35);
         heroHeadline.Margin = new Thickness(0, 14, 0, 0);
         AutomationProperties.SetAutomationId(heroHeadline, "OpHeroHeadline");
-        textCol.Children.Add(heroHeadline);
+        Centre(heroHeadline);
+        column.Children.Add(heroHeadline);
 
-        // Summary.
-        heroSummary = BodyText(view.Summary, 16.5, 1.8, palette.TextMuted);
-        heroSummary.Margin = new Thickness(0, 10, 0, 0);
+        heroSummary = BodyText(view.Summary, 15.5, 1.7, palette.TextMuted);
+        heroSummary.Margin = new Thickness(0, 6, 0, 0);
         AutomationProperties.SetAutomationId(heroSummary, "OpHeroSummary");
-        textCol.Children.Add(heroSummary);
+        Centre(heroSummary);
+        column.Children.Add(heroSummary);
 
-        // Chips: No errors / No warnings / N checks not run / live chip.
         if (view.Chips.Count > 0)
         {
-            var chipRow = new ReleaseNotesWrapPanel { HorizontalGap = 8, VerticalGap = 8, Margin = new Thickness(0, 14, 0, 0) };
+            var chipRow = new ReleaseNotesWrapPanel { HorizontalGap = 8, VerticalGap = 8, Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
             AutomationProperties.SetAutomationId(chipRow, "OpHeroChips");
             for (int i = 0; i < view.Chips.Count; i++)
             {
                 var chip = view.Chips[i];
-                Color chipTone = palette.Tone(chip.Tone);
-                Color chipTint = palette.Tint(chip.Tone);
-                Border element;
-                if (chip.Live)
-                {
-                    var liveContent = new StackPanel { Orientation = Orientation.Horizontal };
-                    var dot = new Ellipse { Width = 9, Height = 9, Fill = B(chipTone), VerticalAlignment = VerticalAlignment.Center };
-                    if (motionAllowed)
-                    {
-                        dot.BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(850))
-                        {
-                            AutoReverse = true,
-                            RepeatBehavior = RepeatBehavior.Forever,
-                            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                        });
-                    }
-                    liveDots.Add(dot);
-                    liveContent.Children.Add(dot);
-                    liveContent.Children.Add(new Border { Width = 7 });
-                    var liveText = DirectionTextBlock(chip.Text, 13, FontWeights.SemiBold, chipTone, 1.5);
-                    AutomationProperties.SetAutomationId(liveText, "OpLiveChipText");
-                    AutomationProperties.SetLiveSetting(liveText, AutomationLiveSetting.Polite);
-                    liveContent.Children.Add(liveText);
-                    element = new Border
-                    {
-                        CornerRadius = UiRadii.ChipRadius,
-                        BorderThickness = new Thickness(1),
-                        Padding = new Thickness(9, 5, 10, 5),
-                        Background = B(chipTint),
-                        BorderBrush = B(palette.ToneBorder(chip.Tone)),
-                        Child = liveContent
-                    };
-                    AutomationProperties.SetAutomationId(element, "OpLiveChip");
-                }
-                else
-                {
-                    element = MakeChip(chip.Text, chipTone, chipTint, 13, true, chip.Icon, "OpHeroChip_" + i, palette.ToneBorder(chip.Tone));
-                }
+                var element = MakeChip(chip.Text, palette.Tone(chip.Tone), palette.Tint(chip.Tone), 13, true, chip.Icon,
+                    chip.Live ? "OpLiveChip" : "OpHeroChip_" + i, palette.ToneBorder(chip.Tone));
+                if (chip.Live) AutomationProperties.SetLiveSetting(element, AutomationLiveSetting.Polite);
                 element.Margin = new Thickness(0);
                 heroChipElements.Add(element);
                 chipRow.Children.Add(element);
             }
-            textCol.Children.Add(chipRow);
+            column.Children.Add(chipRow);
         }
 
-        // Stage bar.
-        textCol.Children.Add(BuildStageBar(view));
-
-        // Program card.
-        var card = BuildProgramCard(view);
-
-        if (compactHero)
-        {
-            heroGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            heroGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(textCol, 0);
-            Grid.SetRow(card, 1);
-            card.Margin = new Thickness(0, 18, 0, 0);
-            card.HorizontalAlignment = HorizontalAlignment.Stretch;
-            heroGrid.Children.Add(textCol);
-            heroGrid.Children.Add(card);
-        }
-        else
-        {
-            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(textCol, 0);
-            Grid.SetColumn(card, 1);
-            card.VerticalAlignment = VerticalAlignment.Top;
-            // Margins mirror with RightToLeft, so a logical left margin keeps the
-            // gap between the text column and the card in both languages while the
-            // card hugs the outer edge of the hero (left in Arabic, right in English).
-            card.Margin = new Thickness(24, 0, 0, 0);
-            heroGrid.Children.Add(textCol);
-            heroGrid.Children.Add(card);
-        }
+        column.Children.Add(BuildStageBar(view));
         return hero;
+
+        static void Centre(TextBlock text) { text.TextAlignment = TextAlignment.Center; text.HorizontalAlignment = HorizontalAlignment.Center; }
     }
 
     private FrameworkElement BuildStageBar(OperationProgramView view)
@@ -1187,13 +1203,13 @@ public sealed class OperationLiveWindow : Window
 
             Color iconTone = palette.Tone(stage.Tone);
             var labelStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(2, 6, 2, 0) };
-            var icon = MakeStatusIcon(OperationStatusInfo.IconKey(stage.Status), 16, iconTone);
+            var icon = MakeStatusIcon(OperationStatusInfo.IconKey(stage.Status), 24, iconTone);
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             labelStack.Children.Add(icon);
             var shortLabel = new TextBlock
             {
                 Text = stage.ShortTitle,
-                FontSize = 12,
+                FontSize = 13,
                 FontWeight = FontWeights.Medium,
                 Foreground = B(stage.Status == OperationCheckStatus.Pending ? palette.TextMuted : palette.Text),
                 TextWrapping = TextWrapping.Wrap,
@@ -1204,20 +1220,24 @@ public sealed class OperationLiveWindow : Window
             ApplyDirection(shortLabel, shortLabel.Text, arabic);
             shortLabel.TextAlignment = TextAlignment.Center;
             labelStack.Children.Add(shortLabel);
+            // A step lights up once, at the moment its status changes.
+            if (shownStages.TryGetValue(stage.Stage, out var before) && before != stage.Status) Motion.Pop(labelStack);
+            shownStages[stage.Stage] = stage.Status;
             Grid.SetColumn(labelStack, column);
             labels.Children.Add(labelStack);
         }
-        block.Children.Add(segments);
         block.Children.Add(labels);
 
         stageBarTitle = DirectionTextBlock(view.StageBarTitle, 13.5, FontWeights.SemiBold, palette.Text, 1.5);
-        stageBarTitle.Margin = new Thickness(0, 12, 0, 0);
+        stageBarTitle.Margin = new Thickness(0, 14, 0, 0);
+        stageBarTitle.HorizontalAlignment = HorizontalAlignment.Center;
         AutomationProperties.SetAutomationId(stageBarTitle, "OpStageBarTitle");
         block.Children.Add(stageBarTitle);
         if (view.StageBarNote.Length > 0)
         {
             stageBarNote = DirectionTextBlock(view.StageBarNote, 12.5, FontWeights.Normal, palette.TextMuted, 1.5);
             stageBarNote.Margin = new Thickness(0, 2, 0, 0);
+            stageBarNote.HorizontalAlignment = HorizontalAlignment.Center;
             AutomationProperties.SetAutomationId(stageBarNote, "OpStageBarNote");
             block.Children.Add(stageBarNote);
         }
@@ -1321,7 +1341,6 @@ public sealed class OperationLiveWindow : Window
             BorderBrush = B(palette.Border),
             Child = stack
         };
-        if (!compactHero) card.Width = 264;
         AutomationProperties.SetAutomationId(card, "OpProgramCard");
         programCard = card;
         return card;
@@ -1350,6 +1369,7 @@ public sealed class OperationLiveWindow : Window
 
     private void UpdateProgramIcon(string programName, ImageSource source)
     {
+        if (currentView != null) UpdateRing(currentView);
         if (currentView == null || !string.Equals(currentView.Name, programName, StringComparison.OrdinalIgnoreCase)) return;
         if (programCard == null) return;
         void Walk(DependencyObject node)

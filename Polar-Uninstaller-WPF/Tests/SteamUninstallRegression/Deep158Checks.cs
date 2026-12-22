@@ -846,7 +846,7 @@ internal static class Deep158Checks
               confirm.Contains("preserved automatically", StringComparison.Ordinal),
             "Batch confirmation is read-only: no leftover checkboxes and no per-leftover selection; only the single Uninstall All Selected confirmation remains");
         Check(live.Contains("OperationViewBuilder.Build", StringComparison.Ordinal) &&
-              live.Contains("UiRadii.HeroRadius", StringComparison.Ordinal) &&
+              live.Contains("UiRadii.TabTrackRadius", StringComparison.Ordinal) &&
               live.Contains("UiRadii.CardRadius", StringComparison.Ordinal) &&
               live.Contains("UiRadii.RowRadius", StringComparison.Ordinal) &&
               live.Contains("UiRadii.ChipRadius", StringComparison.Ordinal) &&

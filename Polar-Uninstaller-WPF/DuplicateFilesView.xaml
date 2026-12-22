@@ -166,7 +166,7 @@
       <Button x:Name="DuplicateHelpButton" Content="?" DockPanel.Dock="Right" Style="{StaticResource ExplorerActionButton}" Width="34" Padding="0" Margin="8,0,0,0" Click="DuplicateHelpClick" />
       <Button x:Name="BackButton" DockPanel.Dock="Right" Style="{StaticResource ExplorerActionButton}" Click="BackClick" Margin="12,0,0,0" />
       <StackPanel>
-        <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold" />
+        <TextBlock x:Name="Heading" FontFamily="{DynamicResource DisplayFont}" FontWeight="{DynamicResource DisplayWeight}" FontSize="34" />
         <local:SelectableText x:Name="Subtitle" Margin="0,4,0,0" />
       </StackPanel>
     </DockPanel>

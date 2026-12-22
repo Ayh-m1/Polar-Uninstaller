@@ -16,14 +16,14 @@
         <ColumnDefinition Width="260" x:Name="SearchColumn" />
       </Grid.ColumnDefinitions>
       <WrapPanel x:Name="Toolbar" VerticalAlignment="Top" MaxWidth="450" />
-      <Grid Grid.Column="1" Margin="4,0,8,0" VerticalAlignment="Top" Height="34">
+      <Grid Grid.Column="1" Margin="4,0,8,0" VerticalAlignment="Top" Height="40">
         <Border FlowDirection="LeftToRight" x:Name="BreadcrumbFrame" ClipToBounds="True" SizeChanged="BreadcrumbSizeChanged" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="9" Padding="8,4">
           <StackPanel x:Name="Breadcrumbs" Orientation="Horizontal" MouseDown="EditAddress" MinHeight="26" />
         </Border>
         <TextBox x:Name="Address" Visibility="Collapsed" Padding="10,8" FlowDirection="LeftToRight" Background="Transparent" Foreground="{DynamicResource ChromeText}" BorderBrush="{DynamicResource ChromeAccent}" KeyDown="AddressKey" LostKeyboardFocus="AddressBlur" />
       </Grid>
-      <Grid Grid.Column="2" Height="34" VerticalAlignment="Top" Margin="16,0,0,0">
-        <TextBox x:Name="Search" VerticalAlignment="Top" VerticalContentAlignment="Center" Padding="30,6,30,6" Height="34" Background="Transparent" Foreground="{DynamicResource ChromeText}" BorderBrush="{DynamicResource HomeBorderBrush}" TextChanged="SearchChanged" />
+      <Grid Grid.Column="2" Height="40" VerticalAlignment="Top" Margin="16,0,0,0">
+        <TextBox x:Name="Search" VerticalAlignment="Top" VerticalContentAlignment="Center" Padding="30,6,30,6" Height="40" Background="Transparent" Foreground="{DynamicResource ChromeText}" BorderBrush="{DynamicResource HomeBorderBrush}" TextChanged="SearchChanged" />
         <TextBlock Text="⌕" FontSize="21" Margin="8,0" HorizontalAlignment="Left" VerticalAlignment="Center" Foreground="{DynamicResource HomeTextBrush}" IsHitTestVisible="False" />
         <Button x:Name="ClearSearch" Content="×" HorizontalAlignment="Right" Width="28" Padding="0" Style="{StaticResource ExplorerActionButton}" Background="Transparent" BorderThickness="0" Click="ClearSearchClick" />
         <TextBlock x:Name="SearchPlaceholder" IsHitTestVisible="False" VerticalAlignment="Center" Margin="30,0,30,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource HomeTextBrush}" Visibility="Collapsed" />
@@ -84,7 +84,7 @@
             <Setter Property="Template">
               <Setter.Value>
                 <ControlTemplate TargetType="ListViewItem">
-                  <Border local:CalmRow.Enabled="True" x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="11">
+                  <Border local:CalmRow.Enabled="True" x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="14">
                     <Grid>
                       <GridViewRowPresenter Content="{TemplateBinding Content}" Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}" Margin="{TemplateBinding Padding}" />
                       <Border x:Name="SelectionHitbox" Width="42" Height="42" Margin="-5,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Background="Transparent" Cursor="Hand" MouseLeftButtonDown="SelectionCircleClick" />
@@ -170,7 +170,7 @@
           </GridView>
         </ListView.View>
       </ListView>
-      <Border x:Name="DetailsPanel" Grid.Column="1" Width="245" Margin="12,0,0,0" Padding="18" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="12" Grid.RowSpan="2" Grid.Row="1">
+      <Border x:Name="DetailsPanel" Grid.Column="1" Width="245" Margin="16,0,0,0" Padding="20" Background="{DynamicResource HomeCardBrush}" BorderBrush="{DynamicResource HomeBorderBrush}" BorderThickness="1" CornerRadius="22" Grid.RowSpan="2" Grid.Row="1">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel>
             <TextBlock x:Name="DetailsHeading" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ChromeAccent}" Margin="0,0,0,16" />

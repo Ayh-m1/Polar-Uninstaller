@@ -79,7 +79,7 @@ public sealed record ReleaseNotesPalette(
         Color border = Composite(borderRaw, page);
         Color borderStrong = Mix(border, text, 0.18);
         Color accentSeed = Mix(accentRaw, secondaryRaw, 0.45);
-        Color accent2Seed = Accent2Seed(accentRaw, featureRaw);
+        Color accent2Seed = ChangeRedSeed;
         Color highlightSeed = accentRaw;
 
         Color onHighlight = ChooseOnHighlight(onAccentRaw, page, text, highlightSeed);
@@ -190,22 +190,9 @@ public sealed record ReleaseNotesPalette(
         return direction;
     }
 
-    private static double ColorDistance(Color a, Color b) =>
-        Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
-
-    private static Color Accent2Seed(Color accent, Color feature)
-    {
-        var (h, s, l) = ToHsl(accent);
-        if (s < 0.12)
-        {
-            if (ColorDistance(feature, accent) > 36) return feature;
-            // Achromatic accents cannot be hue-shifted; derive a distinct
-            // success-toned secondary at a legible lightness instead.
-            return FromHsl(152, 0.58, Math.Clamp(l, 0.45, 0.68));
-        }
-        var shifted = FromHsl((h + 150) % 360, s, l);
-        return shifted;
-    }
+    // The Changes (non-fix) category uses a fixed red identity in every theme;
+    // Build() still raises its lightness when needed to keep AA contrast.
+    private static readonly Color ChangeRedSeed = Color.FromRgb(0xE5, 0x48, 0x4D);
 
     public static (double H, double S, double L) ToHsl(Color color)
     {

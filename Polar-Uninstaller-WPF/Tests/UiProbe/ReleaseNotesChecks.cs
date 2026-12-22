@@ -285,10 +285,10 @@ internal static partial class Parts146Checks
             Check(view.FlowDirection == (arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight) && view.ActualWidth > 0,
                 $"{n}: the view mirrors with the language direction");
 
-            var title = WnDescendants<TextBlock>(surface).FirstOrDefault(block => block.FontSize == 36);
+            var title = WnDescendants<TextBlock>(surface).FirstOrDefault(block => block.FontSize == 40);
             Check(title is not null && WnPlain(title.Text) == WnPlain(BrowserText.Get("NotesTitle", arabic))
-                && title.FontWeight == FontWeights.Bold && title.LineHeight == 36 * 1.15 && title.TextAlignment == TextAlignment.Left,
-                $"{n}: the title uses the localised heading, 36px bold and flow-aware alignment");
+                && title.FontWeight == FontWeights.Bold && title.LineHeight == 40 * 1.45 && title.TextAlignment == TextAlignment.Left,
+                $"{n}: the title uses the localised heading, 40px bold and flow-aware alignment");
             var subtitle = WnDescendants<TextBlock>(surface).FirstOrDefault(block => block.FontSize == 16);
             Check(subtitle is not null && WnPlain(subtitle.Text) == WnPlain(BrowserText.Get("NotesSubtitle", arabic))
                 && subtitle.Margin == new Thickness(0, 8, 0, 0),
@@ -405,7 +405,7 @@ internal static partial class Parts146Checks
             // Section header and tabs.
             var heading = WnFind<TextBlock>(view, "NotesHeading")!;
             var tabs = WnFind<Border>(view, "NotesTabs")!;
-            Check(heading.FontSize == 24 && heading.FontWeight == FontWeights.Bold && heading.FontSize > title!.FontSize * 0.6
+            Check(heading.FontSize == 24 && heading.FontWeight == FontWeights.Bold && heading.FontSize > title!.FontSize * 0.55
                 && WnPlain(heading.Text) == WnPlain(BrowserText.Get("NotesChangesIn", arabic, "1.0.157")),
                 $"{n}: the section heading reads 'Changes in v1.0.157' at 24px bold");
             Check(tabs.CornerRadius == UiRadii.TabTrackRadius && tabs.Padding == new Thickness(4) && tabs.BorderThickness == new Thickness(1)
@@ -472,7 +472,7 @@ internal static partial class Parts146Checks
                 var card = cards[index];
                 var cardTexts = WnDescendants<TextBlock>(card).ToArray();
                 var typeLabel = cardTexts.FirstOrDefault(block => block.FontSize == 12 && block.FontWeight == FontWeights.Bold);
-                string expectedType = arabic ? (change.IsFix ? "مُصلَح" : "محسّن") : (change.IsFix ? "FIXED" : "IMPROVED");
+                string expectedType = arabic ? (change.IsFix ? "مُصلَح" : "تغيير") : (change.IsFix ? "FIXED" : "CHANGE");
                 Check(typeLabel is not null && WnPlain(typeLabel.Text) == expectedType
                     && WnColor(typeLabel.Foreground) == (change.IsFix ? view.Palette.Accent : view.Palette.Accent2),
                     $"{n} card {index}: type label reads '{expectedType}' in its tone colour");
@@ -586,13 +586,20 @@ internal static partial class Parts146Checks
             surface.UpdateLayout();
             var improvementStates = States();
             Check(improvementStates.SequenceEqual(new[] { Visibility.Collapsed, Visibility.Visible, Visibility.Collapsed, Visibility.Visible }),
-                $"{n}: Improvements filters the grid to the two improvement cards");
+                $"{n}: Changes filters the grid to the two change cards");
+            var improvementLabel = WnDescendants<TextBlock>(improvementTab).FirstOrDefault(block => block.FontSize == 14);
+            var improvementCount = WnDescendants<TextBlock>(improvementTab).FirstOrDefault(block => block.FontSize == 12);
+            var improvementBadge = improvementCount is null ? null : VisualTreeHelper.GetParent(improvementCount) as Border;
             Check(AutomationProperties.GetItemStatus(improvementTab) == "pressed" && AutomationProperties.GetItemStatus(allTab) == "not pressed"
-                && WnColor(improvementTab.Background) == view.Palette.HighlightFill
+                && WnColor(improvementTab.Background) == view.Palette.Accent2Tint
+                && WnColor(improvementTab.BorderBrush) == view.Palette.Accent2
+                && improvementLabel is not null && WnColor(improvementLabel.Foreground) == view.Palette.Accent2
+                && improvementBadge is not null && WnColor(improvementBadge.Background) == view.Palette.Accent2
+                && improvementCount is not null && WnColor(improvementCount.Foreground) == view.Palette.Surface
                 && WnColor(allTab.Background) == Colors.Transparent
                 && WnColor(allTab.BorderBrush) == Colors.Transparent
                 && WnDescendants<TextBlock>(allTab).All(block => WnColor(block.Foreground) == view.Palette.TextMuted),
-                $"{n}: switching tabs moves the active highlight and pressed state");
+                $"{n}: switching tabs moves the pressed state and keeps the Changes tab red");
             var visibleImprovement = Cards().Where(card => card.Visibility == Visibility.Visible).Select(card => WnBounds(card, surface)).ToArray();
             Check(visibleImprovement.Length == 2 && Math.Abs(visibleImprovement[0].Top - visibleImprovement[1].Top) < 0.6
                 && (arabic ? visibleImprovement[0].Left > visibleImprovement[1].Left : visibleImprovement[0].Left < visibleImprovement[1].Left),
@@ -886,7 +893,8 @@ internal static partial class Parts146Checks
     {
         var picker = (ComboBox)main.FindName("ThemePicker");
         var themes = ThemeCatalog.All.Keys.ToArray();
-        Check(themes.Length == 12, "theme catalog exposes all 12 themes for the visual matrix");
+        Check(themes.Length == 16 && themes.Length == ThemeCatalog.All.Count,
+            "theme catalog exposes all 16 themes for the visual matrix");
         foreach (bool arabic in new[] { false, true })
         {
             string locale = arabic ? "ar" : "en";
@@ -916,6 +924,8 @@ internal static partial class Parts146Checks
                     $"{theme} {locale}: the page derives its surfaces and highlights from the active theme resources");
                 Check(palette.Accent2 != palette.Accent && CalmThemeBrushes.Contrast(palette.Accent2, palette.Surface) >= 4.5,
                     $"{theme} {locale}: the secondary tone stays distinct from the accent at AA contrast");
+                Check(palette.Accent2.R > palette.Accent2.G * 1.5 && palette.Accent2.R > palette.Accent2.B * 1.5,
+                    $"{theme} {locale}: the Changes tone stays red at AA contrast");
                 string slug = theme.Replace(" ", "");
                 WnScreenshot(IOPath.Combine(evidence, $"v1.0.157-{slug}-{locale}.png"), surface, 1320, Math.Max(900, surface.ActualHeight));
                 surface.Child = null;
@@ -972,9 +982,9 @@ internal static partial class Parts146Checks
             string locale = arabic ? "ar" : "en";
             var releases = ReleaseNotesService.Load(arabic);
             var release = ReleaseNotesService.FindCurrent(releases, AppInfo.Version);
-            Check(release is not null && !release.HasStructuredChanges && release.Entries.Count == 1
-                && release.FixCount == 0 && release.ImprovementCount == 1,
-                $"{locale}: the installed v{AppInfo.Version} page uses the backward-compatible legacy fallback (1 improvement)");
+            Check(release is not null && !release.HasStructuredChanges && release.Changes.Count == 21
+                && release.FixCount == 2 && release.ImprovementCount == 19 && release.Changes[0].IsImprovement,
+                $"{locale}: the installed v{AppInfo.Version} page shows 21 changes (19 changes, 2 fixes) from the legacy entry list [structured={release?.HasStructuredChanges}, changes={release?.Changes.Count}, imp={release?.ImprovementCount}, fix={release?.FixCount}]");
             var view = new ReleaseNotesView(arabic);
             var (surface, _) = WnLayout(view, 1320);
             var version = WnFind<TextBlock>(view, "NotesVersion")!;
@@ -982,10 +992,10 @@ internal static partial class Parts146Checks
             var cards = WnFind<Panel>(view, "NotesCards")!;
             var firstCard = (Border)cards.Children[0];
             var firstLabel = WnDescendants<TextBlock>(firstCard).FirstOrDefault(block => block.FontSize == 12 && block.FontWeight == FontWeights.Bold);
-            Check(version.Text == "v" + AppInfo.Version && cards.Children.Count == 1
-                && WnDescendants<Button>(tabs).Count() == 2
-                && firstLabel is not null && WnPlain(firstLabel.Text) == (arabic ? "محسّن" : "IMPROVED"),
-                $"{locale}: the production page shows v{AppInfo.Version} with 1 card, All/Improvement tabs and localised type labels (version='{version.Text}', cards={cards.Children.Count}, tabs={WnDescendants<Button>(tabs).Count()}, label='{(firstLabel == null ? "<null>" : WnPlain(firstLabel.Text))}')");
+            Check(version.Text == "v" + AppInfo.Version && cards.Children.Count == 21
+                && WnDescendants<Button>(tabs).Count() == 3
+                && firstLabel is not null && WnPlain(firstLabel.Text) == (arabic ? "تغيير" : "CHANGE"),
+                $"{locale}: the production page shows v{AppInfo.Version} with 21 cards, All/Changes/Fix tabs and localised type labels (version='{version.Text}', cards={cards.Children.Count}, tabs={WnDescendants<Button>(tabs).Count()}, label='{(firstLabel == null ? "<null>" : WnPlain(firstLabel.Text))}')");
             WnScreenshot(IOPath.Combine(evidence, $"current-v{AppInfo.Version}-{locale}.png"), surface, 1320, Math.Max(900, surface.ActualHeight));
             surface.Child = null;
         }

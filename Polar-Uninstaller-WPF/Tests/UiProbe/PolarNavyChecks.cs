@@ -17,18 +17,19 @@ internal static class PolarNavyChecks
         while(!File.Exists(Path.Combine(project,"PolarUninstallerWpf.csproj")))project=Directory.GetParent(project)?.FullName??throw new IOException("Project root missing");
         string root=Path.Combine(project,"Build","Validation","Midnight142-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         var service=new SettingsService(root);string file=Path.Combine(root,"settings.json");
-        Check(service.Load().Theme=="Midnight Champagne","Fresh settings directory defaults to Midnight Champagne without creating a settings file");
+        Check(service.Load().Theme==ThemeCatalog.OpeningTheme,"Fresh settings directory opens with Obsidian Gold without creating a settings file");
         Check(!File.Exists(file),"Reading fresh preferences does not modify settings");
         foreach(string json in new[]{"{}","{\"Arabic\":true}","{\"Theme\":null}","{\"Theme\":\"\"}","{\"Theme\":\"Unavailable Theme\"}"})
         {
-            File.WriteAllText(file,json);var loaded=service.Load();
-            Check(loaded.Theme=="Midnight Champagne"&&File.ReadAllText(file)==json,"Missing/invalid preference falls back safely without rewriting user data: "+json);
+            File.WriteAllText(file,json);var loaded=new SettingsService(root).Load();
+            string expected=json.Contains("\"Theme\"",StringComparison.Ordinal)?ThemeCatalog.DefaultTheme:ThemeCatalog.OpeningTheme;
+            Check(loaded.Theme==expected&&File.ReadAllText(file)==json,"Missing/invalid preference falls back safely without rewriting user data: "+json);
         }
-        File.WriteAllText(file,"invalid json");Check(service.Load().Theme=="Midnight Champagne"&&service.LoadError!=null,"Corrupt settings fall back without hiding the read error");
+        File.WriteAllText(file,"invalid json");var corruptService=new SettingsService(root);var corrupt=corruptService.Load();Check(corrupt.Theme==ThemeCatalog.OpeningTheme&&corruptService.LoadError!=null,"Corrupt settings fall back without hiding the read error");
         Check(new[]{"Blue","Black","White","Beige","Espresso","Rose Noir","Pure Black"}.All(ThemeCatalog.All.ContainsKey),"All seven original themes remain alongside Midnight Champagne");
         Check(!ThemeCatalog.All.ContainsKey("Polar Navy")&&ThemeCatalog.Resolve("Polar Navy")=="Midnight Champagne","Legacy identity resolves to the new default without a duplicate gallery option");
         File.WriteAllText(file,"{\"Theme\":\"Polar Navy\",\"Arabic\":true,\"SidebarCollapsed\":true,\"CleanerCategories\":[\"UserTemp\"],\"DeepUninstallerSort\":\"sizeDesc\",\"FileBrowserSort\":\"date\",\"FileBrowserSortDirection\":\"descending\",\"FuturePreference\":{\"enabled\":true}}");
-        var migrated=service.Load();
+        var migrated=new SettingsService(root).Load();
         using(var migratedFile=JsonDocument.Parse(File.ReadAllText(file)))
         {
             Check(migrated.Theme=="Midnight Champagne"&&migrated.Arabic&&migrated.SidebarCollapsed&&migrated.DeepUninstallerSort=="sizeDesc"&&migrated.FileBrowserSort=="date"&&migrated.FileBrowserSortDirection=="descending"&&migrated.CleanerCategories!.SequenceEqual(new[]{"UserTemp"}),"Legacy migration preserves all known user preferences");
@@ -43,32 +44,33 @@ internal static class PolarNavyChecks
         var navy=ThemeCatalog.All[ThemeCatalog.DefaultTheme];
         Check(navy.Background=="#0A1626"&&navy.Sidebar=="#0A1728"&&navy.Card=="#14263B"&&navy.Hover=="#1B3048"&&navy.Accent=="#F0D7A7"&&navy.SecondaryAccent=="#D9B878","Navy and cream reference palette matches the requested values");
         Check(Contrast(navy.Text,navy.Card)>=4.5&&Contrast(navy.Dim,navy.Card)>=4.5&&Contrast(navy.Sidebar!,navy.Accent)>=7,"Primary, secondary and selected-navigation text have readable contrast");
-        service.Save(new(ThemeCatalog.DefaultTheme));
+        service.Save(new AppSettings(Theme: ThemeCatalog.DefaultTheme,DesignRevision:3));
         var app=new App();app.InitializeComponent(); // No Run/Show: no updater request or destructive page actions.
         var ctor=typeof(MainWindow).GetConstructor(BindingFlags.Instance|BindingFlags.NonPublic,null,new[]{typeof(SettingsService),typeof(ActivityMetricsService)},null)!;
         var window=(MainWindow)ctor.Invoke(new object[]{service,new ActivityMetricsService(root)});
-        var picker=(ComboBox)window.FindName("ThemePicker");var page=(ContentControl)window.FindName("PageContent");var nav=(Panel)window.FindName("Nav");var side=(Border)window.FindName("Side");
-        Check((string)picker.SelectedItem=="Midnight Champagne"&&((SolidColorBrush)side.Background).Color.A==0,"Sidebar uses the shared continuous background lighting without an opaque cutoff");
+        var picker=(ComboBox)window.FindName("ThemePicker");var page=(ContentControl)window.FindName("PageContent");var nav=(Panel)window.FindName("Nav");var navTrack=(Border)window.FindName("NavTrack");var navPill=(Border)window.FindName("NavPill");
+        Check((string)picker.SelectedItem==ThemeCatalog.DefaultTheme&&navTrack!=null&&navPill!=null&&window.FindName("Side") is null,"Top tab track replaced the sidebar and keeps the shared theme surface");
         Check(ChampagneLighting.Background.IsFrozen&&ChampagneLighting.UpperLeft.IsFrozen&&ChampagneLighting.Center.IsFrozen&&ChampagneLighting.LowerRight.IsFrozen,"All four shared lighting/background brushes are frozen");
         var top=(System.Windows.Shapes.Rectangle)typeof(MainWindow).GetField("backgroundTopLeft",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
         var center=(System.Windows.Shapes.Rectangle)typeof(MainWindow).GetField("backgroundCenter",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
         var lower=(System.Windows.Shapes.Rectangle)typeof(MainWindow).GetField("backgroundBottomRight",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
         Check(ReferenceEquals(top.Fill,ChampagneLighting.UpperLeft)&&ReferenceEquals(center.Fill,ChampagneLighting.Center)&&ReferenceEquals(lower.Fill,ChampagneLighting.LowerRight),"Main window reuses the three cached reference-distributed light brushes");
-        var initialPage=page.Content;var firstButton=nav.Children[0];var columns=((Grid)window.FindName("Root")).ColumnDefinitions.ToArray();
+        var initialPage=page.Content;var firstButton=nav.Children[0];var rows=((Grid)window.FindName("Root")).RowDefinitions.ToArray();
         ((SolidColorBrush)app.Resources["SidebarActiveText"]).Freeze(); // Also exercise replacement rather than brush mutation.
         foreach(string theme in ThemeCatalog.All.Keys)
         {
             picker.SelectedItem=theme;
-            Check(ReferenceEquals(page.Content,initialPage)&&ReferenceEquals(nav.Children[0],firstButton)&&((Grid)window.FindName("Root")).ColumnDefinitions.SequenceEqual(columns),theme+" switching reuses current page, navigation and layout columns");
+            Check(ReferenceEquals(page.Content,initialPage)&&ReferenceEquals(nav.Children[0],firstButton)&&((Grid)window.FindName("Root")).RowDefinitions.SequenceEqual(rows),theme+" switching reuses current page, navigation and layout rows");
             Check(service.Load().Theme==theme&&ColorOf((Brush)app.Resources["HomeTextBrush"])==ThemeCatalog.All[theme].Text,"Live colors and persisted selection match "+theme);
             var selectedButton=(Button)nav.Children[0];var selectedIcon=(System.Windows.Shapes.Path)((Panel)selectedButton.Content).Children[0];
-            string expectedText=theme==ThemeCatalog.DefaultTheme?navy.Sidebar!:ThemeCatalog.All[theme].Text;
-            Check(ColorOf(selectedButton.Foreground)==expectedText&&ColorOf(selectedIcon.Stroke)==expectedText,"Selected navigation text and icon rebind correctly in "+theme);
+            var selectedBrush=(SolidColorBrush)app.Resources["ChromeAccentText"];
+            Check(ColorOf(selectedButton.Foreground)==ColorOf(selectedBrush)&&ColorOf(selectedIcon.Stroke)==ColorOf(selectedBrush),"Selected navigation text and icon use the theme accent contrast in "+theme);
             if(theme!=ThemeCatalog.DefaultTheme)Check(ReferenceEquals(center.Fill,Brushes.Transparent),theme+" does not inherit the signature theme's center lighting");
         }
         picker.SelectedItem=ThemeCatalog.DefaultTheme;
-        Check(ColorOf(((Button)nav.Children[0]).Foreground)==navy.Sidebar&&ColorOf((Brush)app.Resources["SidebarSelected"])==navy.Accent,"Active navigation uses cream with dark navy text/icons");
-        var render=typeof(MainWindow).GetMethod("Render",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(bool)},null)!;
+        var activeSelected=(Button)nav.Children[0];var activeText=ColorOf((Brush)app.Resources["ChromeAccentText"]);var activeFill=ColorOf((Brush)app.Resources["AccentButtonBackground"]);
+        Check(ColorOf(activeSelected.Foreground)==activeText&&activeFill==navy.Accent&&Contrast(activeText,activeFill)>=4.5,"Active tab uses the accent pill with contrasting text and icons");
+        var render=typeof(MainWindow).GetMethod("Render",BindingFlags.NonPublic|BindingFlags.Instance,null,new[]{typeof(bool),typeof(bool?)},null)!;
         void Set(string name,object value)=>typeof(MainWindow).GetField(name,BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(window,value);
         Set("currentDirectory",root);
         foreach(bool rtl in new[]{false,true})
@@ -76,7 +78,7 @@ internal static class PolarNavyChecks
             Set("arabic",rtl);
             foreach(string name in new[]{"home","uninstall","cleaner","dashboard","files","whatsnew"})
             {
-                Set("page",name);render.Invoke(window,new object[]{true});
+                Set("page",name);render.Invoke(window,new object?[]{true,null});
                 var content=(FrameworkElement)window.Content;
                 foreach(var size in new[]{new Size(1100,760),new Size(1920,1080)})
                 {
@@ -85,18 +87,17 @@ internal static class PolarNavyChecks
                 }
             }
         }
-        var options=ThemeCatalog.All.Select(pair=>{var p=pair.Value;return new ThemeOption(pair.Key,pair.Key,p.Background,p.Glow,p.Card,p.Border,p.Accent,p.Text,p.Dim,p.Sidebar,p.Hover,p.SecondaryBackground,p.SecondaryAccent);}).ToArray();
+        var options=ThemeCatalog.All.Select(pair=>{var p=pair.Value;return new ThemeOption(pair.Key,pair.Key,p.Background,p.Glow,p.Card,p.Border,p.Accent,p.Text,p.Dim,p.Sidebar,p.Hover,p.SecondaryBackground,p.SecondaryAccent,p.AccentText);}).ToArray();
         var gallery=new ThemeGalleryView(options);gallery.Open(ThemeCatalog.DefaultTheme,true);
         Check(((Panel)gallery.FindName("Cards")).Children.Count==ThemeCatalog.All.Count&&gallery.PendingTheme==ThemeCatalog.DefaultTheme&&gallery.FlowDirection==FlowDirection.RightToLeft,"Appearance Gallery includes all catalog previews and Arabic selection");
-        Check(ReleaseNotesService.LoadCurrent(false)?.Version=="1.0.142"&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==4,"Bilingual v1.0.142 notes are embedded");
+        Check(ReleaseNotesService.LoadCurrent(false)?.Version=="1.1.0"&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==21,"Bilingual v1.1.0 notes are embedded");
         foreach(bool rtl in new[]{false,true})
         {
-            Set("arabic",rtl);Set("page","home");render.Invoke(window,new object[]{true});
+            Set("arabic",rtl);Set("page","home");render.Invoke(window,new object?[]{true,null});
             var content=(FrameworkElement)window.Content;var size=new Size(1300,850);
             content.Measure(size);content.Arrange(new Rect(size));content.UpdateLayout();
-            var active=nav.Children.OfType<Button>().Single(b=>Equals(b.Tag,"True"));active.ApplyTemplate();
-            var surface=(Border)active.Template.FindName("Surface",active);
-            Check(ColorOf(surface.Background)==navy.Accent,"Actual selected navigation template renders cream / "+(rtl?"Arabic":"English"));
+            var highlight=(Border)window.FindName("NavPill");var activeBrush=(SolidColorBrush)app.Resources["AccentButtonBackground"];
+            Check(highlight!=null&&ColorOf(highlight.Background)==ColorOf(activeBrush)&&ColorOf(activeBrush)==navy.Accent,"Actual selected navigation pill renders the accent / "+(rtl?"Arabic":"English"));
             var image=new System.Windows.Media.Imaging.RenderTargetBitmap(1300,850,96,96,PixelFormats.Pbgra32);image.Render(content);
             var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
             string path=Path.Combine(root,rtl?"MidnightChampagne-Arabic.png":"MidnightChampagne-English.png");

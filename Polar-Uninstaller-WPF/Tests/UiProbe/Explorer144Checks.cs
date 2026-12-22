@@ -63,7 +63,7 @@ internal static class Explorer144Checks
             Check(more.Items.OfType<MenuItem>().Where(i=>i.Style==browser.Resources["ExplorerMenuItem"]).All(i=>i.Icon!=null)&&!more.Items.OfType<MenuItem>().Any(i=>(i.Header?.ToString()??"").Contains("Sort by Size")),"All menu commands have icons; no old size-sort entries "+rtl);
             Check(more.Items.OfType<MenuItem>().Any(i=>i.InputGestureText=="Ctrl+A")&&more.Items.OfType<MenuItem>().Any(i=>i.InputGestureText=="Ctrl+D / Esc"),"Selection shortcut hints are visible "+rtl);
             files.SelectAll();
-            Check(actions.Visibility==Visibility.Visible&&actions.Children.OfType<Button>().All(b=>b.Content.ToString()!.Contains(rtl?"عنصرين":"2")),"All selected actions include live two-item count "+rtl);
+            Check(actions.Visibility==Visibility.Visible&&actions.Children.OfType<Button>().Where(b=>b.Visibility==Visibility.Visible&&b.Content is not null).All(b=>b.Content.ToString()!.Contains(rtl?"عنصرين":"2")),"All selected actions include live two-item count "+rtl);
             var danger=actions.Children.OfType<Button>().Single(b=>Grid.GetColumn(b)==3);
             Check(danger.Style==browser.Resources["ExplorerDangerButton"]&&actions.Children.OfType<Button>().Single(b=>Grid.GetColumn(b)==1).Style==browser.Resources["ExplorerPrimaryButton"],"Recycle primary; permanent red at opposite end "+rtl);
             Check(files.ContextMenu.Items.OfType<MenuItem>().Count()==6&&files.ContextMenu.Items.OfType<MenuItem>().All(i=>i.Icon!=null&&i.IsEnabled),"Six multi-selection context commands including Recycle "+rtl);
@@ -104,7 +104,7 @@ internal static class Explorer144Checks
             double text=L(pair.Value.Text),background=L(pair.Value.Card);double ratio=(Math.Max(text,background)+.05)/(Math.Min(text,background)+.05);
             Check(ratio>=4.5,"Primary detail/header/status text exceeds AA on "+pair.Key);
         }
-        Check(AppInfo.Version=="1.0.150","Version is v1.0.150");
+        Check(AppInfo.Version=="1.1.0","Version is v1.1.0");
         Console.WriteLine($"{count} checks, {failures} failures. Fixtures only; no deletion, installation or personal files touched. Renders: {root}");
         return failures==0?0:1;
     }

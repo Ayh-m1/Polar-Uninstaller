@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,6 +20,9 @@ public sealed class QuarantineWindow : Window
     private readonly StackPanel panel = new();
     private readonly TextBlock status;
     private readonly TextBlock heading;
+    private readonly TextBlock summary;
+    private readonly Button openFolderButton;
+    private readonly Button emptyButton;
     public bool RestoredAny { get; private set; }
 
     public QuarantineWindow(bool arabic, QuarantineService? service = null)
@@ -37,6 +42,8 @@ public sealed class QuarantineWindow : Window
         Content = root;
         heading = new TextBlock { Text = Title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(heading, Dock.Top); root.Children.Add(heading);
+        summary = new TextBlock { Text = "", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
+        DockPanel.SetDock(summary, Dock.Top); root.Children.Add(summary);
         var hint = new TextBlock
         {
             Text = L("Quarantined items were moved, not permanently deleted. Restore puts an item back in its original path only when that path is free. Registry entries remain Registry backups and are not restored from here.",
@@ -51,6 +58,12 @@ public sealed class QuarantineWindow : Window
         var refresh = new Button { Content = L("Refresh", "تحديث"), Style = (Style)Application.Current.Resources["ChromeButton"], Margin = new Thickness(0, 0, 8, 0) };
         refresh.Click += (_, _) => Load();
         actions.Children.Add(refresh);
+        openFolderButton = new Button { Content = L("Open folder", "فتح المجلد"), Style = (Style)Application.Current.Resources["ChromeButton"], Margin = new Thickness(0, 0, 8, 0) };
+        openFolderButton.Click += (_, _) => OpenQuarantineFolder();
+        actions.Children.Add(openFolderButton);
+        emptyButton = new Button { Content = L("Empty quarantine", "إفراغ الحجر"), Style = (Style)Application.Current.Resources["ChromeButton"], Margin = new Thickness(0, 0, 8, 0) };
+        emptyButton.Click += async (_, _) => await EmptyQuarantineAsync();
+        actions.Children.Add(emptyButton);
         var close = new Button { Content = L("Close", "إغلاق"), Style = (Style)Application.Current.Resources["ChromeButton"], Margin = new Thickness(0, 0, 8, 0) };
         close.Click += (_, _) => Close();
         actions.Children.Add(close);
@@ -72,6 +85,10 @@ public sealed class QuarantineWindow : Window
         };
     }
 
+    private string SummaryText(int count, long bytes) => arabic
+        ? $"العناصر المحجورة: {DisplayFormat.Isolate(DisplayFormat.Number(count))}  ·  الحجم الإجمالي: {DisplayFormat.Size(bytes, true)}"
+        : $"Items: {DisplayFormat.Number(count)}  ·  Total size: {DisplayFormat.Size(bytes, false)}";
+
     private void Load()
     {
         panel.Children.Clear();
@@ -79,9 +96,13 @@ public sealed class QuarantineWindow : Window
         try { entries = service.List(); }
         catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is System.Text.Json.JsonException)
         {
+            summary.Text = arabic ? "العناصر: غير متاحة" : "Items: unavailable";
+            emptyButton.IsEnabled = false;
             status.Text = arabic ? "تعذر قراءة فهرس الحجر: " + ex.Message : "Quarantine index could not be read: " + ex.Message;
             return;
         }
+        summary.Text = SummaryText(entries.Count, entries.Sum(entry => Math.Max(0, entry.Bytes)));
+        emptyButton.IsEnabled = entries.Count > 0;
         if (entries.Count == 0)
         {
             panel.Children.Add(new TextBlock
@@ -95,6 +116,68 @@ public sealed class QuarantineWindow : Window
         foreach (var entry in entries.OrderByDescending(item => item.QuarantinedAt))
             panel.Children.Add(BuildRow(entry));
         status.Text = "";
+    }
+
+    private void OpenQuarantineFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(service.Root);
+            var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+            start.ArgumentList.Add(service.Root);
+            Process.Start(start)?.Dispose();
+        }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is Win32Exception)
+        {
+            status.Text = (arabic ? "تعذر فتح مجلد الحجر: " : "Could not open the quarantine folder: ") + RemovalEngine.Reason(ex);
+        }
+    }
+
+    private async Task EmptyQuarantineAsync()
+    {
+        IReadOnlyList<QuarantineEntry> entries;
+        try { entries = service.List(); }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is System.Text.Json.JsonException)
+        {
+            status.Text = (arabic ? "تعذر قراءة فهرس الحجر: " : "Quarantine index could not be read: ") + ex.Message;
+            return;
+        }
+        if (entries.Count == 0)
+        {
+            status.Text = arabic ? "الحجر فارغ بالفعل." : "Quarantine is already empty.";
+            return;
+        }
+        var confirm = MessageBox.Show(this,
+            arabic
+                ? "هل تريد حذف جميع العناصر المحجورة نهائيًا؟ لا يمكن التراجع عن هذا الإجراء."
+                : "Permanently delete all quarantined items? This cannot be undone.",
+            arabic ? "إفراغ الحجر" : "Empty Quarantine",
+            MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel,
+            arabic ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : 0);
+        if (confirm != MessageBoxResult.OK) return;
+
+        string message;
+        emptyButton.IsEnabled = false;
+        openFolderButton.IsEnabled = false;
+        try
+        {
+            var result = await service.EmptyAsync();
+            message = result.Success
+                ? (arabic
+                    ? "تم إفراغ الحجر · حُذف نهائيًا: " + DisplayFormat.Size(result.Bytes, true)
+                    : "Quarantine emptied · Permanently deleted: " + DisplayFormat.Size(result.Bytes, false))
+                : (arabic ? "تعذر إفراغ الحجر: " + result.Message : "Could not empty quarantine: " + result.Message);
+        }
+        catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is Win32Exception)
+        {
+            message = (arabic ? "تعذر إفراغ الحجر: " : "Could not empty quarantine: ") + RemovalEngine.Reason(ex);
+        }
+        finally
+        {
+            openFolderButton.IsEnabled = true;
+        }
+        Load();
+        status.Text = message;
     }
 
     private Border BuildRow(QuarantineEntry entry)

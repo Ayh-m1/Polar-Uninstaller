@@ -45,7 +45,6 @@
         </Button>
         <TextBlock Text="Polar Uninstaller" Foreground="{DynamicResource ChromeText}" VerticalAlignment="Center" Margin="4,0,0,0"/>
       </StackPanel>
-      <Image Grid.Column="1" Width="29" Height="29" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" FlowDirection="LeftToRight" Source="{DynamicResource PolarLogoImage}" Stretch="Uniform" />
       <DockPanel Grid.Column="2" Margin="0,5,6,0">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
           <Button x:Name="CaptionMinimize" Style="{StaticResource CaptionButton}" Click="CaptionMinimizeClick">
@@ -60,6 +59,9 @@
         </StackPanel>
         <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right" Margin="0,0,4,0">
           <StackPanel x:Name="HeaderCommands" Orientation="Horizontal">
+            <Button x:Name="EffectsButton" Width="36" Height="30" Padding="0" Margin="2,0" Background="Transparent" BorderBrush="Transparent" Style="{StaticResource ChromeButton}" Click="ToggleEffects" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Path Data="{StaticResource IconEffects}" Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource ChromeAccent}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+            </Button>
             <Button x:Name="LangButton" Content="العربية" Margin="3,0" Background="Transparent" BorderBrush="Transparent" Style="{StaticResource ChromeButton}" Click="SwitchLanguage" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
             <ComboBox x:Name="ThemePicker" Visibility="Collapsed" SelectionChanged="ChangeTheme" />
             <Button x:Name="ThemeButton" Margin="3,0" Background="Transparent" BorderBrush="Transparent" Style="{StaticResource ChromeButton}" Click="ToggleThemeGallery" shell:WindowChrome.IsHitTestVisibleInChrome="True">
@@ -71,56 +73,37 @@
               </TextBlock>
             </Button>
             <Button x:Name="UpdateButton" Style="{StaticResource ChromeButton}" BorderBrush="{DynamicResource ChromeAccent}" Padding="14,5" Margin="3,0" Click="OpenUpdateCenter" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-              <TextBlock x:Name="UpdateText" VerticalAlignment="Center" FontSize="11" />
+              <TextBlock x:Name="UpdateText" VerticalAlignment="Center" FontSize="12" />
             </Button>
           </StackPanel>
         </Viewbox>
       </DockPanel>
     </Grid>
   <Grid x:Name="Root">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition x:Name="SideColumn" Width="220" />
-      <ColumnDefinition Width="*" />
-    </Grid.ColumnDefinitions>
-    <Border x:Name="Side" Grid.Column="0" BorderThickness="0,0,1,0">
-      <ScrollViewer x:Name="SidebarScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
-        <DockPanel LastChildFill="True" MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-          <StackPanel DockPanel.Dock="Top" Margin="12,18,12,12">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="36" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Image Width="30" Height="30" FlowDirection="LeftToRight" Source="{DynamicResource PolarLogoSmallImage}" Stretch="Uniform" />
-                <TextBlock x:Name="Brand" Text="Polar Uninstaller" Margin="6,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </StackPanel>
-              <Button x:Name="Toggle" Grid.Column="1" Width="32" Height="32" Padding="2" Style="{StaticResource ChromeButton}" Click="ToggleSidebar" />
-            </Grid>
-          </StackPanel>
-          <StackPanel DockPanel.Dock="Bottom" Margin="10,0,10,12">
-            <Border Height="1" Background="{DynamicResource ChromeBorder}" Margin="6,4,6,8" />
-            <StackPanel x:Name="CommunityNav" />
-            <Button x:Name="SidebarVersion" Style="{StaticResource ChromeButton}" FocusVisualStyle="{StaticResource SidebarCreditFocus}" HorizontalAlignment="Center" BorderThickness="0" Background="{x:Null}" Padding="4" Margin="0,6,0,0" Cursor="Hand" Click="OpenVersionNotes">
-              <TextBlock x:Name="PreviewLabel" Text="Polar" FontSize="11" Margin="0" FlowDirection="LeftToRight" TextAlignment="Center" />
-            </Button>
-          </StackPanel>
-          <StackPanel x:Name="Nav" Margin="10,0" />
-        </DockPanel>
-      </ScrollViewer>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition x:Name="LogRow" Height="46" />
+    </Grid.RowDefinitions>
+    <Border x:Name="NavTrack" HorizontalAlignment="Center" Margin="16,6,16,10" Padding="5" CornerRadius="26" BorderThickness="1" Background="{DynamicResource HomeCardBrush}" BorderBrush="{DynamicResource HomeBorderBrush}">
+      <Grid x:Name="NavHost">
+        <Border x:Name="NavPill" HorizontalAlignment="Left" Height="42" CornerRadius="21" Background="{DynamicResource AccentButtonBackground}" IsHitTestVisible="False">
+          <Border.RenderTransform><TranslateTransform x:Name="NavPillShift"/></Border.RenderTransform>
+        </Border>
+        <StackPanel x:Name="Nav" Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Contained" />
+      </Grid>
     </Border>
-    <Grid x:Name="ContentArea" Grid.Column="1">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="*" />
-        <RowDefinition x:Name="LogRow" Height="170" />
-      </Grid.RowDefinitions>
-      <ContentControl x:Name="PageContent" Margin="24,12,24,8" />
-      <Border x:Name="LogBorder" Grid.Row="1" Margin="24,0,24,18" CornerRadius="12" BorderThickness="1" Padding="12">
+    <ContentControl x:Name="PageContent" Grid.Row="1" Margin="40,6,40,14" MaxWidth="1500" Focusable="False" />
+      <Border x:Name="LogBorder" Grid.Row="2" BorderThickness="0,1,0,0" Padding="18,5,18,5">
         <DockPanel>
-          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4" MinHeight="32" VerticalAlignment="Center">
-            <Button x:Name="LogToggleButton" DockPanel.Dock="Right" Content="⌃" Padding="6,2" MinWidth="30" MinHeight="24" VerticalAlignment="Center" Style="{StaticResource ChromeButton}" Click="ToggleLog" />
-            <Button x:Name="LogClearButton" DockPanel.Dock="Right" Content="Clear" Padding="8,2" Margin="0,0,6,0" MinWidth="56" MinHeight="24" VerticalAlignment="Center" Style="{StaticResource ChromeButton}" Click="ClearLog" />
-            <TextBlock x:Name="LogTitle" Text="Activity Log" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <DockPanel x:Name="LogHeader" DockPanel.Dock="Top" MinHeight="34" VerticalAlignment="Center">
+            <Button x:Name="SidebarVersion" DockPanel.Dock="Right" Style="{StaticResource ChromeButton}" FocusVisualStyle="{StaticResource SidebarCreditFocus}" BorderThickness="0" Background="{x:Null}" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center" Click="OpenVersionNotes">
+              <TextBlock x:Name="PreviewLabel" Text="Polar" FontSize="12" FlowDirection="LeftToRight" />
+            </Button>
+            <Button x:Name="LogToggleButton" DockPanel.Dock="Right" Content="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="6,2" MinWidth="36" MinHeight="30" VerticalAlignment="Center" Style="{StaticResource ChromeButton}" Click="ToggleLog" />
+            <Button x:Name="LogClearButton" DockPanel.Dock="Right" Content="Clear" Padding="8,2" Margin="0,0,6,0" MinWidth="56" MinHeight="30" VerticalAlignment="Center" Style="{StaticResource ChromeButton}" Click="ClearLog" />
+            <TextBlock x:Name="LogTitle" DockPanel.Dock="Left" Text="Activity Log" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock x:Name="LogLatest" Foreground="{DynamicResource LogInfo}" FontSize="12" Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <ListBox x:Name="Log" SelectionMode="Extended" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
             <ListBox.ItemTemplate>
@@ -148,8 +131,8 @@
           </ListBox>
         </DockPanel>
       </Border>
-    </Grid>
-    <ContentControl x:Name="ThemeGalleryHost" Grid.Column="0" Grid.ColumnSpan="2" Panel.ZIndex="100" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" />
+    <Grid x:Name="ContactLayer" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="50" VerticalAlignment="Bottom" Margin="16,0,16,6" />
+    <ContentControl x:Name="ThemeGalleryHost" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="100" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" />
   </Grid>
   </DockPanel>
   </Grid>

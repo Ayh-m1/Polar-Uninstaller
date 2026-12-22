@@ -14,6 +14,9 @@ public sealed class ProgramIconView : Grid
     private readonly Viewbox component=CreateComponentGlyph();
     private readonly Image image=new(){Stretch=Stretch.Uniform,SnapsToDevicePixels=true,Visibility=Visibility.Collapsed,Margin=new Thickness(4)};
     private CancellationTokenSource? cancellation;
+    /// <summary>The resolved picture, or null while the letter badge is showing.</summary>
+    public static readonly DependencyProperty IconSourceProperty=DependencyProperty.Register(nameof(IconSource),typeof(ImageSource),typeof(ProgramIconView),new PropertyMetadata(null));
+    public ImageSource? IconSource{get=>(ImageSource?)GetValue(IconSourceProperty);private set=>SetValue(IconSourceProperty,value);}
     public ProgramIconView()
     {
         SnapsToDevicePixels=true;UseLayoutRounding=true;
@@ -26,7 +29,7 @@ public sealed class ProgramIconView : Grid
     private void Cancel(){cancellation?.Cancel();cancellation?.Dispose();cancellation=null;image.BeginAnimation(OpacityProperty,null);}
     private void ShowFallback(bool neutralComponent)
     {
-        image.Source=null;image.Visibility=Visibility.Collapsed;
+        image.Source=null;image.Visibility=Visibility.Collapsed;IconSource=null;
         badge.Visibility=tint.Visibility=Visibility.Visible;
         letter.Visibility=neutralComponent?Visibility.Collapsed:Visibility.Visible;
         component.Visibility=neutralComponent?Visibility.Visible:Visibility.Collapsed;
@@ -49,7 +52,7 @@ public sealed class ProgramIconView : Grid
             // picture is a generic installer/redistributable image. Real vendor
             // logos are never replaced.
             if(resolved.Method!=IconResolutionMethod.Legacy&&ComponentIconPolicy.UseNeutral(program,resolved)){ShowFallback(true);return;}
-            image.Source=resolved.Image;image.Visibility=Visibility.Visible;
+            image.Source=resolved.Image;image.Visibility=Visibility.Visible;IconSource=resolved.Image;
             badge.Visibility=tint.Visibility=letter.Visibility=component.Visibility=Visibility.Collapsed;
             if(SystemParameters.ClientAreaAnimation&&!SystemParameters.IsRemoteSession)image.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(120)){FillBehavior=FillBehavior.Stop});
         }

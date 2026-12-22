@@ -16,11 +16,10 @@ internal static class Visual140Checks
         string root=AppContext.BaseDirectory;
         while(!File.Exists(Path.Combine(root,"PolarUninstallerWpf.csproj")))root=Directory.GetParent(root)?.FullName??throw new IOException("Project root not found.");
         var app=new App();app.InitializeComponent(); // No Run/Show/dispatcher pump: no application startup or network requests.
-        var themes=Regex.Matches(File.ReadAllText(Path.Combine(root,"MainWindow.xaml.cs")),"\\[\"([^\"]+)\"\\] = new\\(\"(#[^\"]+)\", \"(#[^\"]+)\", \"(#[^\"]+)\", \"(#[^\"]+)\", \"(#[^\"]+)\", \"(#[^\"]+)\", \"(#[^\"]+)\"\\)")
-            .Select(m=>new ThemeOption(m.Groups[1].Value,m.Groups[1].Value,m.Groups[2].Value,m.Groups[3].Value,m.Groups[4].Value,m.Groups[5].Value,m.Groups[6].Value,m.Groups[7].Value,m.Groups[8].Value)).ToArray();
-        Check(themes.Length==7,"All seven actual application palettes loaded");
+        var themes=ThemeCatalog.All.Select(pair=>{var p=pair.Value;return new ThemeOption(pair.Key,pair.Key,p.Background,p.Glow,p.Card,p.Border,p.Accent,p.Text,p.Dim,p.Sidebar,p.Hover,p.SecondaryBackground,p.SecondaryAccent,p.AccentText);}).ToArray();
+        Check(themes.Length==ThemeCatalog.All.Count&&themes.Length==16,"All sixteen actual application palettes loaded");
         var apply=typeof(AppInfo).Assembly.GetType("PolarUninstallerWpf.Services.DialogThemeResources")!.GetMethod("Apply",BindingFlags.Static|BindingFlags.NonPublic)!;
-        void Palette(ResourceDictionary resources,ThemeOption t)=>apply.Invoke(null,new object[]{resources,t.Background,t.Card,t.Border,t.Accent,t.Text,t.Dim});
+        void Palette(ResourceDictionary resources,ThemeOption t)=>apply.Invoke(null,new object[]{resources,t.Background,t.Card,t.Border,t.Accent,t.Text,t.Dim,t.AccentText});
         var gallery=new ThemeGalleryView(themes);
         var select=typeof(ThemeGalleryView).GetMethod("Select",BindingFlags.Instance|BindingFlags.NonPublic)!;
         foreach(var t in themes)
@@ -53,15 +52,15 @@ internal static class Visual140Checks
         foreach(var row in rows)row.Selected=true;
         Check(rows.Count(r=>r.Selected)==2&&rows.Count(r=>r.IsRetained&&!r.Selected)==2,"Even manual select-all cannot select retained copies");
         foreach(var row in rows)row.SetLanguage(true);
-        Check(rows.Where(r=>r.IsRetained).All(r=>r.CopyRole.Contains("محفوظة"))&&rows[2].RowSpacing.Top>rows[1].RowSpacing.Top,"Localized retained labels and subtle set separators");
+        Check(rows.Where(r=>r.IsRetained).All(r=>r.CopyRole.Contains("محمية"))&&rows[2].RowSpacing.Top>rows[1].RowSpacing.Top,"Localized retained labels and subtle set separators");
         app.Resources["HomeTextBrush"]=new SolidColorBrush(Colors.White);
         var view=new DuplicateFilesView(true,root,new ActivityLogService(app.Dispatcher),new ApplicationInventoryService());
         var list=(ListBox)view.FindName("Results");
         Check(list.Foreground==app.Resources["HomeTextBrush"],"Duplicate list resolves the explicit theme foreground");
         Check(System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(list),"Unified list keeps WPF virtualization");
         var notes=ReleaseNotesService.LoadCurrent(false);var arabicNotes=ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version=="1.0.140"&&notes?.Entries.Count==5&&arabicNotes?.Entries.Count==5,"Embedded version and bilingual release notes are 1.0.140");
-        Check(notes!=null&&notes.DisplayFeatures.Count+notes.DisplayImprovements.Count+notes.DisplayFixes.Count==3,"What's New has three concise highlights");
+        Check(AppInfo.Version=="1.1.0"&&notes?.Entries.Count==21&&arabicNotes?.Entries.Count==21,"Embedded version and bilingual release notes are 1.1.0");
+        Check(notes!=null&&notes.Changes.Count==21&&notes.ImprovementCount==19&&notes.FixCount==2&&notes.Changes[0].IsImprovement,"What's New shows all 21 categorized changes");
         string fixture=Path.Combine(root,"Build","Validation","Visual140-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(fixture);
         try

@@ -1,4 +1,53 @@
-﻿[
+[
+  {
+    "version": "1.1.0",
+    "en": [
+      "New Features: Tabs along the top replace the sidebar, with a highlight that slides to the open page, and Ctrl+1 to Ctrl+6 switch pages.",
+      "New Features: Home shows the Windows drive as a ring that lights up with the space in use, and a drive list under the ring switches between drives.",
+      "New Features: Four new themes: Lamplight, Obsidian Gold (the new default), Oasis and Dawn Sand. A new theme opens from a growing circle.",
+      "New Features: An opening screen, drifting embers, a light that follows the pointer, a honeycomb background with the app logo, and a star button in the title bar that turns effects off.",
+      "New Features: Deep Uninstaller opens as program cards, with a card that grows when opened and the same removal buttons and checks as the row view.",
+      "New Features: A round chat button in the bottom corner for reports, support and Discord, and a notice that drops from the top once a minute.",
+      "Improvements: Quick Cleaner is one list with switches, Select All and Clear All buttons, and the size of the selection in a ring beside it.",
+      "Improvements: The removal window shows the app icon inside a ring that fills as the stages finish, and the report sits behind a Show details button that opens by itself on a warning or error.",
+      "Improvements: Pages, lists and buttons have short animations that stop when Windows animations are off, and the activity log is a slim collapsible bar at the bottom.",
+      "Improvements: New typefaces (IBM Plex Sans Arabic, and Panorama Naskh for Arabic titles), larger text and clearer headings across the app.",
+      "Improvements: The main window remembers its size, position and maximized state between sessions, and returns to the visible desktop if a saved monitor is gone.",
+      "Improvements: The Quarantine window shows the item count and total size and adds Open folder and Empty quarantine buttons.",
+      "Improvements: On its first launch the app follows the Windows display language, and later launches keep your chosen language.",
+      "Improvements: Home now has a labeled Effects button beside Show programs and Quick clean. It is gold when effects are on and outlined when off, and stays in sync with the title bar star.",
+      "Improvements: The Feedback window now has a Send button that sends your report directly from the app, and keeps your message in the box if sending fails.",
+      "Improvements: What's New now labels its general category Changes and shows its icon and label in red.",
+      "Improvements: The update status button is back in the title bar. It shows whether a newer compatible release is available and opens the update window when one is found.",
+      "Improvements: The theme you choose is always remembered when you reopen the app, the opening screen takes its colors from that theme, and a resized window keeps its new size.",
+      "Improvements: In Deep Uninstaller the view button shows a list icon while programs are cards, and switches to a square grid icon when programs are shown as rows.",
+      "Fixes: Improved contrast for the Crimson, Purple and Rose Noir themes.",
+      "Fixes: SHA256SUMS.txt lists only the published EXE and Setup files, and Steam uninstall edge cases found by the regression suite are fixed."
+    ],
+    "ar": [
+      "مزايا جديدة: تبويبات في الأعلى بدل الشريط الجانبي، مع مؤشر ينتقل إلى الصفحة المفتوحة، و Ctrl+1 إلى Ctrl+6 للتنقل بين الصفحات.",
+      "مزايا جديدة: تعرض الرئيسية قرص Windows كحلقة تضيء بحسب المساحة المستخدمة، وقائمة أقراص تحت الحلقة للتبديل بين الأقراص الثابتة.",
+      "مزايا جديدة: أربعة مظاهر جديدة: Lamplight و Obsidian Gold (الافتراضي الجديد) و Oasis و Dawn Sand. ويتفتح المظهر الجديد من دائرة تتسع.",
+      "مزايا جديدة: شاشة افتتاح، وشرارات تتصاعد، وضوء يتبع مؤشر الفأرة، وخلفية خلايا بشعار التطبيق، وزر نجمة في شريط العنوان يوقف المؤثرات.",
+      "مزايا جديدة: يفتح الإزالة العميقة على شكل بطاقات برامج، وبطاقة تكبر عند فتحها مع أزرار الإزالة والفحوص نفسها.",
+      "مزايا جديدة: زر محادثة دائري في الزاوية السفلية للبلاغات والدعم و Discord، وإشعار ينزل من الأعلى مرة كل دقيقة.",
+      "تحسينات: التنظيف السريع قائمة واحدة بمفاتيح تشغيل، مع زرّي تحديد الكل وإلغاء الكل، وحجم المحدد في حلقة بجانبه.",
+      "تحسينات: تعرض نافذة الإزالة أيقونة البرنامج داخل حلقة تمتلئ مع انتهاء المراحل، والتقرير خلف زر عرض التفاصيل الذي يفتح وحده عند وجود تحذير أو فشل.",
+      "تحسينات: للصفحات والقوائم والأزرار حركات قصيرة تتوقف عند إيقاف حركات Windows، وسجل النشاط شريط سفلي رفيع قابل للطي.",
+      "تحسينات: خطوط جديدة (IBM Plex Sans Arabic و Panorama Naskh للعناوين العربية)، ونص أكبر وعناوين أوضح في أنحاء البرنامج.",
+      "تحسينات: تتذكر النافذة الرئيسية حجمها وموضعها وحالة التكبير بين الجلسات، وتعود إلى سطح المكتب المرئي إذا اختفت الشاشة المحفوظة.",
+      "تحسينات: تعرض نافذة الحجر عدد العناصر والحجم الإجمالي، مع زرّي فتح المجلد وإفراغ الحجر.",
+      "تحسينات: عند التشغيل الأول يتبع البرنامج لغة عرض Windows، وتحتفظ التشغيلات التالية باللغة التي اخترتها.",
+      "تحسينات: تعرض الرئيسية الآن زرًّا موسومًا للمؤثرات بجانب عرض البرامج والتنظيف السريع، يكون ذهبيًّا عند تشغيل المؤثرات ومحدَّدًا بإطار عند إيقافها، ويبقى متزامنًا مع نجمة شريط العنوان.",
+      "تحسينات: تعرض نافذة الملاحظات الآن زر إرسال يرسل البلاغ مباشرة من البرنامج، ويحتفظ برسالتك في الخانة إذا فشل الإرسال.",
+      "تحسينات: تسمّي صفحة ما الجديد الآن فئة التغييرات «تغيير» وتعرض أيقونتها واسمها باللون الأحمر.",
+      "تحسينات: عاد زر حالة التحديث إلى شريط العنوان. يعرض ما إذا كان هناك إصدار متوافق أحدث، ويفتح نافذة التحديث عند العثور عليه.",
+      "تحسينات: يُتذكَّر المظهر الذي تختاره دائمًا عند إعادة فتح البرنامج، وتأخذ شاشة الافتتاح ألوانها من ذلك المظهر، وتحتفظ النافذة بحجمها الجديد بعد تغيير الحجم.",
+      "تحسينات: في الإزالة العميقة يعرض زر العرض أيقونة قائمة عندما تكون البرامج بطاقات، ويتحول إلى أيقونة شبكة مربعة عندما تُعرض البرامج كصفوف.",
+      "إصلاحات: تحسّن تباين مظاهر Crimson و Purple و Rose Noir.",
+      "إصلاحات: يعرض SHA256SUMS.txt ملفي EXE و Setup المنشورين فقط، وأُصلحت حالات حافة في إزالة Steam كشفتها اختبارات الانحدار."
+    ]
+  },
   {
     "version": "1.0.160",
     "en": [
@@ -75,28 +124,42 @@
           "codeLabel": "Reads from",
           "code": "%LOCALAPPDATA%\\com.epicgames.eglv2",
           "chipsLabel": "Includes",
-          "chips": ["Fall Guys", "River City Girls 2", "Rocket League"]
+          "chips": [
+            "Fall Guys",
+            "River City Girls 2",
+            "Rocket League"
+          ]
         },
         {
           "type": "improvement",
           "title": "Uninstall monitoring checks EGL v2",
           "body": "Uninstall monitoring now also checks the EGL v2 installation log, including incomplete updates, so removal is never reported as confirmed while Epic still records the game.",
           "chipsLabel": "Covers",
-          "chips": ["EGL v2 log", "Incomplete updates"]
+          "chips": [
+            "EGL v2 log",
+            "Incomplete updates"
+          ]
         },
         {
           "type": "fix",
           "title": "Deep Uninstall stays responsive",
           "body": "Deep Uninstall stays responsive and can be cancelled during leftover cleanup. Very large leftover sets are now time-limited instead of leaving the window stuck, and the result explains what was skipped.",
           "chipsLabel": "Now",
-          "chips": ["Cancellable", "Time-limited", "Skips explained"]
+          "chips": [
+            "Cancellable",
+            "Time-limited",
+            "Skips explained"
+          ]
         },
         {
           "type": "improvement",
           "title": "Safer cleanup of broken entries",
           "body": "A broken uninstall registration is cleaned without blocking the interface, and cleanup progress shows the current file.",
           "chipsLabel": "Improved",
-          "chips": ["Non-blocking", "Live progress"]
+          "chips": [
+            "Non-blocking",
+            "Live progress"
+          ]
         }
       ]
     },
@@ -115,28 +178,42 @@
           "codeLabel": "يقرأ من",
           "code": "%LOCALAPPDATA%\\com.epicgames.eglv2",
           "chipsLabel": "يشمل",
-          "chips": ["Fall Guys", "River City Girls 2", "Rocket League"]
+          "chips": [
+            "Fall Guys",
+            "River City Girls 2",
+            "Rocket League"
+          ]
         },
         {
           "type": "improvement",
           "title": "مراقبة الإزالة تتحقق من EGL v2",
           "body": "تتحقق مراقبة الإزالة الآن أيضًا من سجل تثبيت EGL v2، بما في ذلك التحديثات غير المكتملة، حتى لا تُبلَّغ الإزالة كمؤكدة ما دام Epic يسجّل اللعبة.",
           "chipsLabel": "يغطي",
-          "chips": ["سجل EGL v2", "التحديثات غير المكتملة"]
+          "chips": [
+            "سجل EGL v2",
+            "التحديثات غير المكتملة"
+          ]
         },
         {
           "type": "fix",
           "title": "الإزالة العميقة تبقى سريعة الاستجابة",
           "body": "تبقى الإزالة العميقة سريعة الاستجابة ويمكن إلغاؤها أثناء تنظيف البقايا. مجموعات البقايا الكبيرة جدًا صارت محدودة بوقت بدل تعليق النافذة، وتوضح النتيجة ما تم تجاوزه.",
           "chipsLabel": "الآن",
-          "chips": ["قابلة للإلغاء", "محدودة بوقت", "توضيح المتجاوز"]
+          "chips": [
+            "قابلة للإلغاء",
+            "محدودة بوقت",
+            "توضيح المتجاوز"
+          ]
         },
         {
           "type": "improvement",
           "title": "تنظيف أكثر أمانًا للإدخالات المعطلة",
           "body": "يُنظّف تسجيل إلغاء التثبيت المعطل دون إيقاف الواجهة، ويعرض تقدم التنظيف الملف الحالي.",
           "chipsLabel": "محسّن",
-          "chips": ["غير معطِّل", "تقدم مباشر"]
+          "chips": [
+            "غير معطِّل",
+            "تقدم مباشر"
+          ]
         }
       ]
     }

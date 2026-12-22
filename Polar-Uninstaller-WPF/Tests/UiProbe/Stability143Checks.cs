@@ -53,14 +53,13 @@ internal static class Stability143Checks
         var window=(MainWindow)ctor.Invoke(new object[]{new SettingsService(root),metrics});
         var content=(ContentControl)window.FindName("PageContent");
         var navigate=typeof(MainWindow).GetMethod("NavigateTo",BindingFlags.NonPublic|BindingFlags.Instance)!;
-        var toggle=typeof(MainWindow).GetMethod("ToggleSidebar",BindingFlags.NonPublic|BindingFlags.Instance)!;
         foreach(string page in new[]{"home","uninstall","cleaner","dashboard","files","whatsnew"})
         {
             navigate.Invoke(window,new object[]{page});var original=content.Content;
-            for(int i=0;i<12;i++){navigate.Invoke(window,new object[]{page});toggle.Invoke(window,new object[]{window,new RoutedEventArgs()});}
-            Check(ReferenceEquals(original,content.Content),page+": repeated navigation and sidebar toggles preserve page instance");
+            for(int i=0;i<12;i++){navigate.Invoke(window,new object[]{page});}
+            Check(ReferenceEquals(original,content.Content),page+": repeated navigation preserves page instance");
         }
-        Check(AppInfo.Version=="1.0.150"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==5&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==5,"v1.0.150 and complete bilingual notes embedded");
+        Check(AppInfo.Version=="1.1.0"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==21&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==21,"v1.1.0 and complete bilingual notes embedded");
         Console.WriteLine($"{count} checks, {failures} failures. No personal application removal or live UI test performed.");
         return failures==0?0:1;
     }

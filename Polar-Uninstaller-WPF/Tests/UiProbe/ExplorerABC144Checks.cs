@@ -165,7 +165,7 @@ internal static class ExplorerABC144Checks
         var allScan=new DuplicateScanService().ScanAsync(allRoot,null,CancellationToken.None).GetAwaiter().GetResult();
         var allOutcome=new DuplicateCleanupService().CleanAsync(allScan,allPaths,true,Array.Empty<string>(),null,CancellationToken.None).GetAwaiter().GetResult();
         Check(allPaths.Count(File.Exists)==1&&allOutcome.Items.Any(item=>item.Code=="last_copy"),"B4 backend retains a verified copy even if every fixture path is requested");
-        Check(AppInfo.Version=="1.0.150","Version is v1.0.150");
+        Check(AppInfo.Version=="1.1.0","Version is v1.1.0");
         Console.WriteLine($"{checks} checks, {failures} failures. Owned fixtures only; no live Recycle Bin or installer. Renders: {root}");return failures==0?0:1;
     }
 }

@@ -214,14 +214,15 @@ public sealed class ReleaseNotesView : UserControl
         var title = new TextBlock
         {
             Text = T("NotesTitle"),
-            FontSize = 36,
-            FontWeight = FontWeights.Bold,
-            LineHeight = 36 * 1.15,
+            FontSize = 40,
+            LineHeight = 40 * 1.45,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignmentForFlow,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        title.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont");
+        title.SetResourceReference(TextBlock.FontWeightProperty, "DisplayWeight");
         Register(p => title.Foreground = B(p.Text));
         panel.Children.Add(title);
 
@@ -689,12 +690,26 @@ public sealed class ReleaseNotesView : UserControl
     {
         if (!tabVisuals.TryGetValue(key, out var visuals)) return;
         bool active = string.Equals(activeFilter, key, StringComparison.Ordinal);
-        visuals.Button.Background = active ? B(p.HighlightFill) : Brushes.Transparent;
-        visuals.Button.BorderBrush = active ? B(p.HighlightFill) : Brushes.Transparent;
-        visuals.Button.Foreground = active ? B(p.OnHighlight) : B(p.TextMuted);
-        visuals.Label.Foreground = active ? B(p.OnHighlight) : B(p.TextMuted);
-        visuals.Badge.Background = active ? B(p.BadgeActiveBackground) : B(p.BadgeInactiveBackground);
-        visuals.Count.Foreground = active ? B(p.OnHighlight) : B(p.TextMuted);
+        // The Changes (non-fix) category keeps its red identity when its tab is active.
+        bool changeTone = active && string.Equals(key, "improvement", StringComparison.Ordinal);
+        if (changeTone)
+        {
+            visuals.Button.Background = B(p.Accent2Tint);
+            visuals.Button.BorderBrush = B(p.Accent2);
+            visuals.Button.Foreground = B(p.Accent2);
+            visuals.Label.Foreground = B(p.Accent2);
+            visuals.Badge.Background = B(p.Accent2);
+            visuals.Count.Foreground = B(p.Surface);
+        }
+        else
+        {
+            visuals.Button.Background = active ? B(p.HighlightFill) : Brushes.Transparent;
+            visuals.Button.BorderBrush = active ? B(p.HighlightFill) : Brushes.Transparent;
+            visuals.Button.Foreground = active ? B(p.OnHighlight) : B(p.TextMuted);
+            visuals.Label.Foreground = active ? B(p.OnHighlight) : B(p.TextMuted);
+            visuals.Badge.Background = active ? B(p.BadgeActiveBackground) : B(p.BadgeInactiveBackground);
+            visuals.Count.Foreground = active ? B(p.OnHighlight) : B(p.TextMuted);
+        }
         CalmHover.SetKind(visuals.Button, active ? "Primary" : "");
         AutomationProperties.SetItemStatus(visuals.Button, active ? "pressed" : "not pressed");
         AutomationProperties.SetName(visuals.Button, $"{visuals.LabelText} {visuals.CountValue}");

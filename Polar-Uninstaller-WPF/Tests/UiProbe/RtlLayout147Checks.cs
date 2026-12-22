@@ -88,8 +88,10 @@ internal static partial class Parts146Checks
                 homeInventory.Changed+=_=>published.TrySetResult();
                 pendingHomeScan.SetResult(records);
                 Wait(published.Task);
+                var countWatch=System.Diagnostics.Stopwatch.StartNew();
+                while(count.Text!="104"&&countWatch.Elapsed<TimeSpan.FromSeconds(3)){Pump();System.Threading.Thread.Sleep(15);}
                 Pump();
-                Check(count.Text=="104"&&caption.Text==(arabic?"برامج مسجلة":"programs found"),$"{locale}: Home shows the verified inventory count after loading");
+                Check(count.Text=="104"&&caption.Text==(arabic?"برنامج مثبّت":"programs installed"),$"{locale}: Home shows the verified inventory count after loading");
                 nextHomeScan=Task.FromResult<IReadOnlyList<InstalledProgram>>(Array.Empty<InstalledProgram>());
                 Wait(homeInventory.RefreshAsync());
                 Pump();
@@ -114,7 +116,7 @@ internal static partial class Parts146Checks
             programList.ItemsSource=records.Select(r=>new ProgramCard(r with { Location=folder },arabic)).ToArray();
             Render(deep,"DeepUninstaller-"+locale,surface=>
             {
-                Check(programList.ActualHeight>surface.ActualHeight*0.75 && deep.FindName("SelectedDetails") is TextBlock && deep.FindName("Status") is TextBlock,
+                Check(programList.ActualHeight>surface.ActualHeight*0.70 && deep.FindName("SelectedDetails") is TextBlock && deep.FindName("Status") is TextBlock,
                     $"{locale}: Deep Uninstaller list fills the available height with its original footer");
             });
 

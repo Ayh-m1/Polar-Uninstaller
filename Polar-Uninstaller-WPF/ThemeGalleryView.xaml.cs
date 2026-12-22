@@ -104,31 +104,31 @@ public partial class ThemeGalleryView : UserControl
             var color=Brush(theme.Id=="Black"?"#FFFFFF":theme.Id=="Beige"?"#F4E8D7":theme.Id==ThemeCatalog.DefaultTheme?theme.Glow:theme.Accent).Color;
             canvas.Children.Add(new Rectangle{Width=300,Height=162,Fill=new RadialGradientBrush(new GradientStopCollection{new(Color.FromArgb((byte)(theme.Id==ThemeCatalog.DefaultTheme?24:46),color.R,color.G,color.B),0),new(Colors.Transparent,1)}){Center=new(0,0),GradientOrigin=new(0,0),RadiusX=.85,RadiusY=.85}});
         }
-        double side=arabic?255:0,main=arabic?0:45;
         void Rect(double x,double y,double w,double h,string fill,string? stroke=null,double radius=3)
         {var rect=new Rectangle{Width=w,Height=h,RadiusX=radius,RadiusY=radius,Fill=Brush(fill),Stroke=stroke==null?null:Brush(stroke),StrokeThickness=.5};Canvas.SetLeft(rect,x);Canvas.SetTop(rect,y);canvas.Children.Add(rect);}
         void Text(string text,double x,double y,double size,string color,bool bold=false)
         {var label=new TextBlock{Text=text,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=Brush(color),FontFamily=(FontFamily)Application.Current.Resources[arabic?"TajawalFont":"InterFont"]};Canvas.SetLeft(label,x);Canvas.SetTop(label,y);canvas.Children.Add(label);}
-        bool navy=theme.Id==ThemeCatalog.DefaultTheme;
-        Rect(side,0,45,162,theme.Sidebar??(theme.Id=="Pure Black"?"#050505":theme.Card));
-        Text("Polar",side+6,9,5,theme.Text,true);
-        var logo=new Image{Width=15,Height=15,Source=BrandingAssets.ForTheme(theme.Id,preview:true),Stretch=Stretch.Uniform,FlowDirection=FlowDirection.LeftToRight};
-        Canvas.SetLeft(logo,main+117);Canvas.SetTop(logo,3);canvas.Children.Add(logo);
-        Rect(side+3,31,39,13,navy?theme.Accent:theme.Card,theme.Border);
+        // The real layout in small: tabs on top, the drive dial, then four actions.
+        Rect(62,12,176,17,theme.Card,theme.Border,8.5);
+        double active=arabic?200:64;
+        Rect(active,14,36,13,theme.Accent,null,6.5);
         for(int i=0;i<6;i++)
         {
-            string activeText=navy?theme.Sidebar!:theme.Text;
-            var icon=SidebarIcons.Create(new[]{"home","uninstall","cleaner","dashboard","files","whatsnew"}[i],Brush(i==0?(navy?activeText:theme.Accent):theme.Dim),5);
-            Canvas.SetLeft(icon,side+5);Canvas.SetTop(icon,35+i*14);canvas.Children.Add(icon);
-            Rect(side+14,37+i*14,23,1.2,i==0?activeText:theme.Dim,null,0);
+            double x=arabic?214-i*28:78+i*28;
+            var icon=SidebarIcons.Create(new[]{"home","uninstall","cleaner","dashboard","files","whatsnew"}[i],Brush(i==0?theme.AccentText??theme.Background:theme.Dim),7);
+            Canvas.SetLeft(icon,x);Canvas.SetTop(icon,17);canvas.Children.Add(icon);
         }
-        Text(arabic?"اختر قسمًا للبدء":"Choose a section to start",main+35,46,8,theme.Text,true);
-        Text(arabic?"افحص البرامج وأزل بقاياها":"Scan, remove and clean up",main+35,58,4.5,theme.Dim);
-        Rect(main+30,74,130,29,theme.Card,theme.Border,5);Rect(main+165,74,61,29,theme.Card,theme.Border,5);
-        Rect(main+30,109,96,27,theme.Card,theme.Border,5);Rect(main+132,109,94,27,theme.Card,theme.Border,5);
-        foreach(var (x,y) in new[]{(main+36,79d),(main+171,79d),(main+36,114d),(main+138,114d)})
-        {Rect(x,y,12,12,theme.Card,theme.Accent,3);Rect(x+17,y+3,32,2,theme.Text);Rect(x+17,y+8,24,1,theme.Dim);}
-        Rect(main+12,147,230,11,theme.Card,theme.Border,3);Rect(main+18,151,40,1.5,theme.Accent);
+        double words=arabic?168:32,dial=arabic?74:226;
+        Text(arabic?"نظافة جهازك":"A cleaner PC",words,46,12,theme.Text,true);
+        Rect(words,72,82,3,theme.Dim,null,1.5);
+        Rect(words+(arabic?46:0),84,36,13,theme.Accent,null,5);
+        for(int i=0;i<28;i++)
+        {
+            double angle=(135+270.0*i/27)*Math.PI/180;
+            canvas.Children.Add(new Line{X1=dial+24*Math.Cos(angle),Y1=76+24*Math.Sin(angle),X2=dial+31*Math.Cos(angle),Y2=76+31*Math.Sin(angle),StrokeThickness=1.8,Stroke=Brush(i<19?theme.Accent:theme.Border)});
+        }
+        Rect(32,121,236,.8,theme.Border,null,0);
+        for(int i=0;i<4;i++){Rect(36+i*60,130,8,8,theme.Accent,null,3);Rect(36+i*60,143,34,2.4,theme.Text);Rect(36+i*60,149,42,1.6,theme.Dim);}
         return new Viewbox{Child=canvas,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both};
     }
     internal void RestorePreview()=>Select(originalTheme);

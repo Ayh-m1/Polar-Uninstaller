@@ -21,19 +21,21 @@ public partial class FeedbackWindow : Window
     private bool sending;
     private string L(string en, string ar) => BidiText.Localize(arabic,en,ar);
 
-    public FeedbackWindow(bool arabic, ActivityLogService activity,HttpClient? client=null)
+    public FeedbackWindow(bool arabic, ActivityLogService activity,HttpClient? client=null,bool suggestion=false)
     {
         this.arabic = arabic;
         this.activity = activity;this.client=client??Client;
         InitializeComponent(); VersionLabel.Text="v"+AppInfo.Version;
         FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Title = L("Feedback & Reports", "الملاحظات والبلاغات");
-        Heading.Text = L("✉  Feedback & Reports", "✉  الملاحظات والبلاغات");
-        Subtitle.Text = L("Found a problem or have an idea? Share it with the Polar team.", "واجهت مشكلة أو لديك فكرة؟ شاركها مع فريق Polar.");
+        Heading.Text = L("Report a problem or an idea", "أبلغ عن مشكلة أو اقترح فكرة");
+        Subtitle.Text = L("Found a problem or have an idea? Send it to the Polar team.", "واجهت مشكلة أو لديك فكرة؟ أرسلها إلى فريق Polar.");
         CategoryLabel.Text = L("Category", "الفئة"); Bug.Content = L("Report a Bug", "الإبلاغ عن مشكلة"); Suggestion.Content = L("Suggestion", "اقتراح"); Other.Content = L("Other Feedback", "ملاحظات أخرى");
         MessageLabel.Text = L("Message", "الرسالة"); Placeholder.Text = L("Describe the problem or share your suggestion…", "صف المشكلة أو شارك اقتراحك…");
         Privacy.Text = L("Privacy: only the category, message and application version are sent.", "الخصوصية: تُرسل الفئة والرسالة وإصدار التطبيق فقط.");
         CancelButton.Content = L("Cancel", "إلغاء"); SendButton.Content = L("Send", "إرسال"); UpdateCounter();
+        (suggestion ? Suggestion : Bug).IsChecked = true;
+        Loaded += (_, _) => MessageInput.Focus();
         SourceInitialized += (_, _) => NativeTitleBarService.Apply(this, ((SolidColorBrush)Application.Current.Resources["ChromeBackground"]).Color, ((SolidColorBrush)Application.Current.Resources["ChromeText"]).Color);
     }
 

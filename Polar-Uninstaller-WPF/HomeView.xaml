@@ -1,31 +1,99 @@
 <UserControl xmlns:local="clr-namespace:PolarUninstallerWpf" x:Class="PolarUninstallerWpf.HomeView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <UserControl.Resources>
-  <Style x:Key="HomeCard" TargetType="Button" BasedOn="{StaticResource ChromeButton}" xmlns:fx="clr-namespace:PolarUninstallerWpf">
-   <Setter Property="Background" Value="{DynamicResource HomeCardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource HomeBorderBrush}"/><Setter Property="Foreground" Value="{DynamicResource HomeTextBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Margin" Value="6"/><Setter Property="Padding" Value="18"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/>
-   
-  <Setter Property="fx:CalmHover.Radius" Value="16"/></Style>
-  <Style x:Key="CardTitle" TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="Foreground" Value="{DynamicResource HomeTextBrush}"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,12,0,0"/></Style>
-  <Style x:Key="CardDescription" TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="Foreground" Value="{DynamicResource HomeDimBrush}"/><Setter Property="FontSize" Value="11"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,12,0,0"/></Style>
-  <Style x:Key="IconBox" TargetType="Border"><Setter Property="Width" Value="46"/><Setter Property="Height" Value="46"/><Setter Property="CornerRadius" Value="13"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{DynamicResource HomeBorderBrush}"/><Setter Property="HorizontalAlignment" Value="Left"/></Style>
+  <Style x:Key="ActionTitle" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/>
+   <Setter Property="Foreground" Value="{DynamicResource HomeTextBrush}"/>
+   <Setter Property="FontSize" Value="17"/>
+   <Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Margin" Value="0,14,0,0"/>
+  </Style>
+  <Style x:Key="Caption" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/>
+   <Setter Property="Foreground" Value="{DynamicResource HomeDimBrush}"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="HomeAction" TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Padding" Value="22,24"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Edge" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" CornerRadius="18">
+     <Grid>
+      <Border x:Name="Wash" Background="{DynamicResource CalmHoverFill}" CornerRadius="16" Opacity="0"/>
+      <ContentPresenter Margin="{TemplateBinding Padding}"><ContentPresenter.RenderTransform><TranslateTransform x:Name="Lift"/></ContentPresenter.RenderTransform></ContentPresenter>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True">
+      <Trigger.EnterActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/>
+       <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="Y" To="-5" Duration="0:0:0.22"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+      </Storyboard></BeginStoryboard></Trigger.EnterActions>
+      <Trigger.ExitActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+       <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.24"/>
+      </Storyboard></BeginStoryboard></Trigger.ExitActions>
+     </Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource CalmFocusBrush}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="IconSlot" TargetType="ContentControl">
+   <Setter Property="HorizontalAlignment" Value="Left"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="IsTabStop" Value="False"/>
+  </Style>
  </UserControl.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <Grid MaxWidth="1000" MinWidth="520" Margin="12,12,12,20" VerticalAlignment="Center">
-   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <Grid Grid.Row="0" Margin="6,0,6,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel><local:SelectableText x:Name="VersionText" Foreground="{DynamicResource HomeAccentBrush}" FontSize="12" FontWeight="SemiBold"/><local:SelectableText x:Name="Heading" Foreground="{DynamicResource HomeTextBrush}" FontSize="28" FontWeight="Bold" Margin="0,4,0,0"/><local:SelectableText x:Name="Subtitle" Foreground="{DynamicResource HomeDimBrush}" FontSize="12"/></StackPanel>
-    <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Margin="20,0,0,4">
-     <TextBlock x:Name="Count" Foreground="{DynamicResource HomeTextBrush}" HorizontalAlignment="Center" FontSize="17" FontWeight="Bold"/>
-     <TextBlock x:Name="CountCaption" Foreground="{DynamicResource HomeDimBrush}" HorizontalAlignment="Center" FontSize="10"/>
+  <StackPanel MaxWidth="1120" VerticalAlignment="Center" Margin="0,8,0,16">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel x:Name="Intro" VerticalAlignment="Center" Margin="22,0,32,0">
+     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+      <ContentControl x:Name="GreetingIcon" Style="{StaticResource IconSlot}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Greeting" Foreground="{DynamicResource HomeAccentBrush}" FontSize="16" VerticalAlignment="Center"/>
+     </StackPanel>
+     <TextBlock x:Name="Heading" FontFamily="{DynamicResource DisplayFont}" FontWeight="{DynamicResource DisplayWeight}" Foreground="{DynamicResource HomeTextBrush}" FontSize="52" TextWrapping="Wrap"/>
+     <TextBlock x:Name="Subtitle" Style="{StaticResource Caption}" FontSize="16" Margin="0,10,0,26" MaxWidth="460" HorizontalAlignment="Left"/>
+     <StackPanel Orientation="Horizontal">
+      <Button x:Name="ProgramsAction" Style="{StaticResource PrimaryButton}" Tag="uninstall" Click="Navigate" MinHeight="50" Padding="28,10" FontSize="15"/>
+      <Button x:Name="CleanAction" Style="{StaticResource ChromeButton}" Background="Transparent" Tag="cleaner" Click="Navigate" MinHeight="50" Padding="24,10" FontSize="15" Margin="12,0,0,0"/>
+      <Button x:Name="EffectsAction" Style="{StaticResource PrimaryButton}" Click="EffectsClick" MinHeight="50" Padding="24,10" FontSize="15" Margin="12,0,0,0"/>
+     </StackPanel>
+     <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+      <TextBlock x:Name="Count" Foreground="{DynamicResource HomeAccentBrush}" FontSize="15" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
+      <TextBlock x:Name="CountCaption" Style="{StaticResource Caption}" FontSize="14" VerticalAlignment="Center"/>
+     </StackPanel>
     </StackPanel>
+    <Grid Grid.Column="1" Width="360" Height="340">
+     <Canvas x:Name="Dial" Width="360" Height="360" VerticalAlignment="Top" FlowDirection="LeftToRight" IsHitTestVisible="False"/>
+     <StackPanel VerticalAlignment="Top" Margin="0,128,0,0" HorizontalAlignment="Center">
+      <TextBlock x:Name="DriveFree" Foreground="{DynamicResource HomeTextBrush}" FontSize="38" FontWeight="Bold" HorizontalAlignment="Center"/>
+      <TextBlock x:Name="DriveCaption" Style="{StaticResource Caption}" FontSize="14" HorizontalAlignment="Center"/>
+     </StackPanel>
+     <StackPanel x:Name="DriveChoices" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,214,0,0" FlowDirection="LeftToRight"/>
+     <TextBlock x:Name="DriveUsed" Style="{StaticResource Caption}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"/>
+    </Grid>
    </Grid>
-   <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Button Grid.Column="0" Grid.ColumnSpan="2" Style="{StaticResource HomeCard}" Tag="uninstall" Click="Navigate" MinHeight="155"><StackPanel><Border Style="{StaticResource IconBox}"><TextBlock Text="⊗" FontFamily="Segoe UI Symbol" FontSize="20" Foreground="{DynamicResource HomeAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock x:Name="UninstallTitle" Style="{StaticResource CardTitle}"/><TextBlock x:Name="UninstallDesc" Style="{StaticResource CardDescription}"/></StackPanel></Button>
-    <Button Grid.Column="2" Style="{StaticResource HomeCard}" Tag="cleaner" Click="Navigate" MinHeight="155"><StackPanel><Border Style="{StaticResource IconBox}"><TextBlock Text="✧" FontFamily="Segoe UI Symbol" FontSize="22" Foreground="{DynamicResource HomeAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock x:Name="CleanerTitle" Style="{StaticResource CardTitle}"/><TextBlock x:Name="CleanerDesc" Style="{StaticResource CardDescription}"/></StackPanel></Button>
+
+   <Border Height="1" Background="{DynamicResource HomeBorderBrush}" Margin="22,18,22,10"/>
+
+   <Grid x:Name="Actions">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Button x:Name="UninstallCard" Style="{StaticResource HomeAction}" Tag="uninstall" Click="Navigate">
+     <StackPanel><ContentControl x:Name="UninstallIcon" Style="{StaticResource IconSlot}"/><TextBlock x:Name="UninstallTitle" Style="{StaticResource ActionTitle}"/><TextBlock x:Name="UninstallDesc" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+    </Button>
+    <Button x:Name="CleanerCard" Grid.Column="1" Style="{StaticResource HomeAction}" Tag="cleaner" Click="Navigate">
+     <StackPanel><ContentControl x:Name="CleanerIcon" Style="{StaticResource IconSlot}"/><TextBlock x:Name="CleanerTitle" Style="{StaticResource ActionTitle}"/><TextBlock x:Name="CleanerDesc" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+    </Button>
+    <Button x:Name="DashboardCard" Grid.Column="2" Style="{StaticResource HomeAction}" Tag="dashboard" Click="Navigate">
+     <StackPanel><ContentControl x:Name="DashboardIcon" Style="{StaticResource IconSlot}"/><TextBlock x:Name="DashboardTitle" Style="{StaticResource ActionTitle}"/><TextBlock x:Name="DashboardDesc" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+    </Button>
+    <Button x:Name="FilesCard" Grid.Column="3" Style="{StaticResource HomeAction}" Tag="files" Click="Navigate">
+     <StackPanel><ContentControl x:Name="FilesIcon" Style="{StaticResource IconSlot}"/><TextBlock x:Name="FilesTitle" Style="{StaticResource ActionTitle}"/><TextBlock x:Name="FilesDesc" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+    </Button>
    </Grid>
-   <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Button Grid.Column="0" Style="{StaticResource HomeCard}" Tag="dashboard" Click="Navigate" MinHeight="140"><StackPanel><Border Style="{StaticResource IconBox}"><TextBlock Text="▦" FontFamily="Segoe UI Symbol" FontSize="21" Foreground="{DynamicResource HomeAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock x:Name="DashboardTitle" Style="{StaticResource CardTitle}"/><TextBlock x:Name="DashboardDesc" Style="{StaticResource CardDescription}"/></StackPanel></Button>
-    <Button Grid.Column="1" Style="{StaticResource HomeCard}" Tag="files" Click="Navigate" MinHeight="140"><StackPanel><Border Style="{StaticResource IconBox}"><TextBlock Text="▱" FontFamily="Segoe UI Symbol" FontSize="22" Foreground="{DynamicResource HomeAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock x:Name="FilesTitle" Style="{StaticResource CardTitle}"/><TextBlock x:Name="FilesDesc" Style="{StaticResource CardDescription}"/></StackPanel></Button>
-   </Grid>
-  </Grid>
+  </StackPanel>
  </ScrollViewer>
 </UserControl>

@@ -270,6 +270,103 @@ public sealed class QuarantineService
         }
     }, token);
 
+    /// <summary>Permanently removes quarantined payloads that are inside Polar's
+    /// own storage and clears their index entries. Entries whose stored data
+    /// lies outside quarantine storage are never touched and remain listed.</summary>
+    public Task<QuarantineResult> EmptyAsync(CancellationToken token = default) => Task.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var entries = ReadIndex();
+            if (entries.Count == 0) return new QuarantineResult(true, 0, "Quarantine is already empty.");
+            string payloadRoot = Path.GetFullPath(PayloadRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var kept = new List<QuarantineEntry>();
+            long clearedBytes = 0;
+            int cleared = 0;
+            string? firstError = null;
+            foreach (var entry in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(entry.StoredPath))
+                    {
+                        string stored = Path.GetFullPath(entry.StoredPath);
+                        bool insidePayload = stored.StartsWith(payloadRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                        if (!insidePayload)
+                        {
+                            kept.Add(entry);
+                            firstError ??= "Entry points outside quarantine storage: " + entry.StoredPath;
+                            continue;
+                        }
+                        DeleteStoredEntry(stored);
+                        TryDeleteDirectory(Path.GetDirectoryName(stored) ?? "");
+                    }
+                    cleared++;
+                    clearedBytes += Math.Max(0, entry.Bytes);
+                }
+                catch (Exception ex) when (RemovalEngine.IsItemError(ex) || ex is Win32Exception or NotSupportedException)
+                {
+                    kept.Add(entry);
+                    firstError ??= RemovalEngine.Reason(ex);
+                }
+            }
+            try
+            {
+                if (kept.Count > 0 || File.Exists(IndexPath)) WriteIndex(kept);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return new QuarantineResult(false, clearedBytes,
+                    "Quarantined payloads were removed but the quarantine index could not be updated: " + ex.Message);
+            }
+            TryDeleteDirectory(payloadRoot);
+            if (kept.Count > 0)
+                return new QuarantineResult(false, clearedBytes,
+                    "Some quarantined items could not be removed: " + (firstError ?? "unknown error"));
+            return new QuarantineResult(true, clearedBytes,
+                cleared == 0 ? "Quarantine is already empty." : $"Emptied quarantine: {cleared} item(s) permanently deleted.");
+        }
+    }, token);
+
+    private void DeleteStoredEntry(string stored)
+    {
+        if (!File.Exists(stored) && !Directory.Exists(stored)) return;
+        var attributes = File.GetAttributes(stored);
+        if ((attributes & FileAttributes.Directory) != 0) DeleteTreeNoFollow(stored);
+        else File.Delete(stored);
+    }
+
+    /// <summary>Deletes an owned quarantine payload tree without traversing
+    /// symbolic links or junctions.</summary>
+    private static void DeleteTreeNoFollow(string root)
+    {
+        var attributes = File.GetAttributes(root);
+        if ((attributes & FileAttributes.Directory) == 0)
+        {
+            File.Delete(root);
+            return;
+        }
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            Directory.Delete(root, false);
+            return;
+        }
+        foreach (string entry in Directory.EnumerateFileSystemEntries(root).ToArray())
+        {
+            var childAttributes = File.GetAttributes(entry);
+            if ((childAttributes & FileAttributes.ReparsePoint) != 0)
+            {
+                if ((childAttributes & FileAttributes.Directory) != 0) Directory.Delete(entry, false);
+                else File.Delete(entry);
+            }
+            else if ((childAttributes & FileAttributes.Directory) != 0) DeleteTreeNoFollow(entry);
+            else File.Delete(entry);
+        }
+        Directory.Delete(root, false);
+    }
+
     private List<QuarantineEntry> ReadIndex()
     {
         try

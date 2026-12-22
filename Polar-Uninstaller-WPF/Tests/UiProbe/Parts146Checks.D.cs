@@ -43,7 +43,7 @@ internal static partial class Parts146Checks
             {
                 nav.FlowDirection=direction;Hover(nav,true,true,true,false);Advance(.65);
                 var transforms=(TransformGroup)Part<Grid>(nav,"CalmRoot").RenderTransform;
-                Check(Math.Abs(transforms.Children.OfType<TranslateTransform>().Single().X-(direction==FlowDirection.RightToLeft?-2:2))<.01&&Math.Abs(transforms.Children.OfType<ScaleTransform>().Single().ScaleX-.985)<.001,theme+" 2px inline slide and .985 press "+direction);
+                Check(Math.Abs(transforms.Children.OfType<TranslateTransform>().Single().X-(direction==FlowDirection.RightToLeft?-2:2))<.01&&Math.Abs(transforms.Children.OfType<ScaleTransform>().Single().ScaleX-.965)<.001,theme+" 2px inline slide and .965 press "+direction);
             }
             Check(Math.Abs(((ScaleTransform)((Grid)((StackPanel)nav.Content).Children[0]).RenderTransform).ScaleX-1.06)<.001,theme+" navigation icon scales to 1.06");
             nav.Tag="True";nav.SetResourceReference(Control.ForegroundProperty,"SidebarActiveText");Hover(nav,true);

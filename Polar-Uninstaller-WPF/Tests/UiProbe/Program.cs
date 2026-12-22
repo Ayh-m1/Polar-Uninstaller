@@ -36,6 +36,7 @@ internal static class Program
         if(args.Contains("--caption152")){Environment.ExitCode=Parts146Checks.RunCaption152();return;}
         if(args.Contains("--version154")){Environment.ExitCode=Parts146Checks.RunVersion154();return;}
         if(args.Contains("--version156")){Environment.ExitCode=Parts146Checks.RunVersion156();return;}
+        if(args.Contains("--version161")){Environment.ExitCode=Parts146Checks.RunVersion161();return;}
         if(args.Contains("--deep158ui")){Environment.ExitCode=Parts146Checks.RunDeep158Ui();return;}
         if(args.Contains("--store158")){Environment.ExitCode=Parts146Checks.RunStore158();return;}
         if(args.Contains("--whatsnew")){Environment.ExitCode=Parts146Checks.RunWhatsNew();return;}
@@ -211,10 +212,10 @@ internal static class Program
             SetPalette(app,"#100C0B","#F9EAD9","#C4A78D","#DEA66E","#302018","#765239");
 
 
-            // === Version display ===
+            // === Home hero actions ===
             var home = new HomeView(false, new ApplicationInventoryService());
-            Check(((SelectableText)home.FindName("VersionText")!).Text == "v" + AppInfo.Version,
-                "Home view displays v" + AppInfo.Version);
+            Check(((Button)home.FindName("ProgramsAction")!).Content?.ToString() == "Show programs" && home.FindName("EffectsAction") is Button,
+                "Home view renders its hero actions including the Effects button");
 
             // === What's New page shows the installed version only ===
             foreach (bool arabicNotes in new[] { false, true })

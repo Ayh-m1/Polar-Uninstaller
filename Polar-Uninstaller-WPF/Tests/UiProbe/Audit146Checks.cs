@@ -120,7 +120,8 @@ internal static class Audit146Checks
                 var button=((StackPanel)main.FindName("Nav")).Children.OfType<Button>().ElementAt(i);button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check((string)Field(main,"page")! ==sidebarKeys[i],"Actual sidebar click routes to "+sidebarKeys[i]+" AR="+ar);
             }
-            Invoke(main,"ToggleLog",main,new RoutedEventArgs());Check(((ListBox)main.FindName("Log")).Visibility==Visibility.Collapsed,"Activity Log collapse works AR="+ar);Invoke(main,"ToggleLog",main,new RoutedEventArgs());
+            var logBox=(ListBox)main.FindName("Log");bool beforeToggle=logBox.Visibility==Visibility.Visible;
+            Invoke(main,"ToggleLog",main,new RoutedEventArgs());Check(logBox.Visibility==(beforeToggle?Visibility.Collapsed:Visibility.Visible),"Activity Log toggle switches visibility AR="+ar);Invoke(main,"ToggleLog",main,new RoutedEventArgs());Check(logBox.Visibility==(beforeToggle?Visibility.Visible:Visibility.Collapsed),"Activity Log toggle restores visibility AR="+ar);
             var picker=(ComboBox)main.FindName("ThemePicker");foreach(var theme in ThemeCatalog.All.Keys){picker.SelectedItem=theme;Check(new SettingsService(Path.Combine(root,"main")).Load().Theme==theme,"Theme applies and persists: "+theme+" AR="+ar);}
         }
         var log=new ActivityLogService(app.Dispatcher);
@@ -130,6 +131,14 @@ internal static class Audit146Checks
             var home=new HomeView(ar,new ApplicationInventoryService());var routes=new List<string>();home.NavigationRequested+=routes.Add;
             IEnumerable<Button> Buttons(DependencyObject element)
             {if(element is Button button)yield return button;foreach(var child in LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>())foreach(var found in Buttons(child))yield return found;}
+            int effectToggles=0;home.EffectsToggleRequested+=()=>effectToggles++;
+            var effectsButton=(Button)home.FindName("EffectsAction");bool startEffects=Motion.Allowed;
+            home.SetEffects(true);
+            Check(effectsButton.Content?.ToString()==(ar?"المؤثرات: مفعّلة":"Effects: On")&&ReferenceEquals(effectsButton.Style,Application.Current.Resources["PrimaryButton"]),"Home Effects button shows On in the primary gold style AR="+ar);
+            home.SetEffects(false);
+            Check(effectsButton.Content?.ToString()==(ar?"المؤثرات: متوقفة":"Effects: Off")&&ReferenceEquals(effectsButton.Style,Application.Current.Resources["ChromeButton"]),"Home Effects button shows Off in the outlined style AR="+ar);
+            effectsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(effectToggles==1,"Home Effects button raises its toggle event AR="+ar);
+            home.SetEffects(startEffects);
             foreach(var card in Buttons(home).Where(b=>b.Tag is string).ToArray()){string expected=(string)card.Tag;card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(routes.Last()==expected,"Home card emits its actual navigation command: "+expected+" AR="+ar);}
             var list=(ListBox)deep.FindName("List");var search=(TextBox)deep.FindName("Search");
             var cards=new List<ProgramCard>{new(first,ar),new(other,ar),new(a with{Location=moved},ar)};
@@ -143,6 +152,7 @@ internal static class Audit146Checks
             cards[0].UpdateSize(999);Check(cards[0].MeasuredSizeKb==999,"Measured size is exposed to sorting AR="+ar);
             typeof(DeepUninstallerView).GetField("busy",BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(deep,true);Wait((Task)Invoke(deep,"UninstallSelectionAsync",true)!);Check((bool)Field(deep,"busy")!,"Second start is ignored while busy AR="+ar);
             using var client=new HttpClient(new OfflineHandler());var feedback=new FeedbackWindow(ar,log,client);
+            Check(((Button)feedback.FindName("SendButton")).Content?.ToString()==(ar?"إرسال":"Send"),"Feedback window shows the Send button AR="+ar);
             Invoke(feedback,"SendClick",feedback,new RoutedEventArgs());Check(!string.IsNullOrWhiteSpace(((TextBlock)feedback.FindName("Status")).Text),"Feedback validates an empty category without sending AR="+ar);
             ((RadioButton)feedback.FindName("Bug")).IsChecked=true;((TextBox)feedback.FindName("MessageInput")).Text="Disposable offline feedback fixture";
             Invoke(feedback,"SendClick",feedback,new RoutedEventArgs());while((bool)Field(feedback,"sending")!)Pump();
@@ -164,7 +174,7 @@ internal static class Audit146Checks
         log.WriteBilingual("INFO","Fixture report","تقرير تجريبي");Pump();log.SetLanguage(true);Check(log.Entries.Last().Display.Contains("تقرير تجريبي"),"Structured report retains exact Arabic display after a language change");
         string source=File.ReadAllText(Path.Combine(project,"DeepUninstallerView.xaml.cs"));Check(!source.Contains("Start the verified uninstall workflow for ")&&!source.Contains("بدء الإزالة المتحقق منها لـ "),"Start confirmation and both unused strings are absent");
         Check(System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(Path.Combine(project,"PermanentDeleteDialog.cs")),@"IsCancel\s*=\s*true"),"File Browser permanent-delete cancellation/confirmation remains");
-        Check(AppInfo.Version=="1.0.150","Current release is v1.0.150");
+        Check(AppInfo.Version=="1.1.0","Current release is v1.1.0");
         Console.WriteLine($"{checks} checks, {failures} failures. No real uninstaller, launcher, Recycle Bin, user cleanup or external feedback request ran. Fixtures: {root}");return failures==0?0:1;
     }
     private sealed class OfflineHandler:HttpMessageHandler

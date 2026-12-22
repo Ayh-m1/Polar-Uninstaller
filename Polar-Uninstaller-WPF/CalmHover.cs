@@ -15,7 +15,7 @@ public static class CalmHover
     public static readonly DependencyProperty EnabledProperty=DependencyProperty.RegisterAttached("Enabled",typeof(bool),typeof(CalmHover),new PropertyMetadata(false,EnabledChanged));
     public static readonly DependencyProperty NavProperty=DependencyProperty.RegisterAttached("Nav",typeof(bool),typeof(CalmHover),new PropertyMetadata(false));
     public static readonly DependencyProperty KindProperty=DependencyProperty.RegisterAttached("Kind",typeof(string),typeof(CalmHover),new PropertyMetadata(""));
-    public static readonly DependencyProperty RadiusProperty=DependencyProperty.RegisterAttached("Radius",typeof(CornerRadius),typeof(CalmHover),new PropertyMetadata(new CornerRadius(8)));
+    public static readonly DependencyProperty RadiusProperty=DependencyProperty.RegisterAttached("Radius",typeof(CornerRadius),typeof(CalmHover),new PropertyMetadata(new CornerRadius(12)));
     private static readonly DependencyProperty StateProperty=DependencyProperty.RegisterAttached("State",typeof(State),typeof(CalmHover));
     public static bool GetEnabled(DependencyObject o)=>(bool)o.GetValue(EnabledProperty);public static void SetEnabled(DependencyObject o,bool v)=>o.SetValue(EnabledProperty,v);
     public static bool GetNav(DependencyObject o)=>(bool)o.GetValue(NavProperty);public static void SetNav(DependencyObject o,bool v)=>o.SetValue(NavProperty,v);
@@ -107,15 +107,15 @@ public static class CalmHover
             string prefix=danger?"CalmDanger":primary?"CalmPrimary":selected?"CalmSelected":nav?"CalmNav":"Calm";
             hover?.SetResourceReference(Border.BackgroundProperty,prefix+"HoverFill");hover?.SetResourceReference(Border.BorderBrushProperty,prefix+"HoverBorder");
             iconOverlay?.SetResourceReference(Shape.FillProperty,selected?"CalmSelectedHoverIcon":"CalmHoverIcon");
-            Fade(hover,on?1:0,.5,instant);
-            Animate(slide,TranslateTransform.XProperty,on&&nav&&!instant?(button.FlowDirection==FlowDirection.RightToLeft?-2:2):0,.5,instant);
-            Animate(scale,ScaleTransform.ScaleXProperty,valid&&down&&nav&&!instant?.985:1,.1,instant);
-            Animate(scale,ScaleTransform.ScaleYProperty,valid&&down&&nav&&!instant?.985:1,.1,instant);
-            Animate(iconScale,ScaleTransform.ScaleXProperty,on&&nav&&!instant?1.06:1,.5,instant);
-            Animate(iconScale,ScaleTransform.ScaleYProperty,on&&nav&&!instant?1.06:1,.5,instant);
-            Fade(iconOverlay,on&&nav?1:0,.5,instant);
+            Fade(hover,on?1:0,.18,instant);
+            Animate(slide,TranslateTransform.XProperty,on&&nav&&!instant?(button.FlowDirection==FlowDirection.RightToLeft?-2:2):0,.2,instant);
+            Animate(scale,ScaleTransform.ScaleXProperty,valid&&down&&!instant?.965:1,.1,instant);
+            Animate(scale,ScaleTransform.ScaleYProperty,valid&&down&&!instant?.965:1,.1,instant);
+            Animate(iconScale,ScaleTransform.ScaleXProperty,on&&nav&&!instant?1.06:1,.2,instant);
+            Animate(iconScale,ScaleTransform.ScaleYProperty,on&&nav&&!instant?1.06:1,.2,instant);
+            Fade(iconOverlay,on&&nav?1:0,.2,instant);
             // A selected cream surface already carries its accent; keep its text contrast intact.
-            Fade(light,on&&nav?1:0,.6,instant);
+            Fade(light,on&&nav?1:0,.25,instant);
             if(drift!=null)
             {
                 drift.BeginAnimation(TranslateTransform.XProperty,null);drift.X=0;

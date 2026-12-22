@@ -36,6 +36,7 @@ public partial class DeepUninstallerView
         };
         List.PreviewMouseLeftButtonDown += SelectionMouseDown;
         List.PreviewKeyDown += SelectionKeyDown;
+        InitializeCards();
         ShowSelectionStatus();
     }
 
@@ -67,6 +68,12 @@ public partial class DeepUninstallerView
         if ((modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0 && !canAddToSelection) return;
         FocusSelectionRow(row);
         await ApplySelectionGestureAsync(card, modifiers);
+        if (modifiers == ModifierKeys.None && !SelectionLocked && List.SelectedItems.Count == 1 && ReferenceEquals(List.SelectedItem, card))
+            // Focusing a half-hidden card scrolls the list; open it once that has settled.
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                if (!SelectionLocked && row.IsVisible && List.SelectedItems.Count == 1 && ReferenceEquals(List.SelectedItem, card)) OpenCard(card, row);
+            }));
     }
 
     private async void SelectionKeyDown(object sender, KeyEventArgs e)
@@ -85,11 +92,12 @@ public partial class DeepUninstallerView
             e.Handled = true;
             var focused = Keyboard.FocusedElement is DependencyObject element ? ItemsControl.ContainerFromElement(List, element) as ListBoxItem : null;
             int current = List.Items.IndexOf(focused?.Content ?? List.SelectedItem);
-            int page = Math.Max(1, (int)(List.ActualHeight / 66));
+            int step = cards ? Math.Max(1, (int)(List.ActualWidth / 216)) : 1;
+            int page = cards ? step * Math.Max(1, (int)(List.ActualHeight / 206)) : Math.Max(1, (int)(List.ActualHeight / 66));
             int next = e.Key switch
             {
                 Key.Home => 0, Key.End => List.Items.Count - 1,
-                Key.Up => current - 1, Key.Down => current + 1,
+                Key.Up => current - step, Key.Down => current + step,
                 Key.PageUp => current - page, _ => current + page
             };
             var card = (ProgramCard)List.Items[Math.Clamp(next, 0, List.Items.Count - 1)];

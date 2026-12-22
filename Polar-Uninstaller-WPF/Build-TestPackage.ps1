@@ -19,7 +19,9 @@ $stage = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath(
 $exe = Join-Path $stage 'PolarUninstaller.exe'
 $setup = Join-Path $stage "PolarUninstaller-Setup-v$version.exe"
 $msi = Join-Path $stage "PolarUninstaller-Setup-v$version.msi"
+$msiLeaf = Split-Path -Leaf $msi
 $sums = Join-Path $stage 'SHA256SUMS.txt'
+$sumsLeaf = Split-Path -Leaf $sums
 try {
     & dotnet publish $project -c Release -p:PublishProfile=WindowsSingleFile -o $stage
     if ($LASTEXITCODE -ne 0) { throw 'The single-file build failed.' }
@@ -34,11 +36,17 @@ try {
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $msi -PathType Leaf)) { throw 'The MSI build failed.' }
 
     $binaries = @(Get-Item -LiteralPath $exe, $setup, $msi)
-    $checksums = foreach ($file in $binaries) {
+    # MSI is built and copied for local installation, but published releases
+    # ship only the standalone EXE and NSIS Setup. Keep SHA256SUMS aligned with
+    # exactly the files attached to the GitHub release.
+    $published = @(Get-Item -LiteralPath $exe, $setup)
+    $handled = @{}
+    foreach ($file in $binaries) {
         if ($file.Extension -ne '.msi' -and $file.VersionInfo.FileVersion -ne "$version.0") { throw "Invalid version: $($file.Name)" }
-        $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        "$hash  $($file.Name)"
+        $handled[$file.Name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
+    $checksums = @(foreach ($file in $published) { "$($handled[$file.Name])  $($file.Name)" })
+    if ($checksums.Count -ne $published.Count) { throw 'Published checksum list is incomplete.' }
     Set-Content -LiteralPath $sums -Value $checksums -Encoding ascii
 
     if ($Release -and (Test-Path -LiteralPath $output -PathType Container)) {
@@ -52,11 +60,14 @@ try {
     }
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     Copy-Item -LiteralPath $exe, $setup, $msi, $sums -Destination $output -Force
-    foreach ($file in $binaries) {
+    foreach ($file in $published) {
         $copied = Join-Path $output $file.Name
         $hash = (Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($checksums -notcontains "$hash  $($file.Name)") { throw "Checksum mismatch: $copied" }
     }
+    $msiCopy = Join-Path $output $msiLeaf
+    if ((Get-FileHash -LiteralPath $msiCopy -Algorithm SHA256).Hash.ToLowerInvariant() -ne $handled[$msiLeaf]) { throw "Checksum mismatch: $msiCopy" }
+    if (Select-String -LiteralPath (Join-Path $output $sumsLeaf) -SimpleMatch '.msi' -Quiet) { throw 'SHA256SUMS must not list the unpublished MSI.' }
     Get-ChildItem -LiteralPath $output -File | Select-Object FullName, Length
     Write-Output "Verified package: $output"
 }

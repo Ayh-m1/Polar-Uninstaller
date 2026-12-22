@@ -40,14 +40,14 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.0.160" && english?.Version == "1.0.160" && arabic?.Version == "1.0.160" &&
-              english?.Entries.Count == 1 && arabic?.Entries.Count == 1,
-            "Version is v1.0.160 and both bilingual release-note entries are embedded");
+        Check(AppInfo.Version == "1.1.0" && english?.Version == "1.1.0" && arabic?.Version == "1.1.0" &&
+              english?.Entries.Count == 21 && arabic?.Entries.Count == 21,
+            "Version is v1.1.0 and both bilingual release-note entries are embedded");
         Check(english != null && arabic != null &&
               english.Entries.All(entry => !entry.Any(character => character >= '\u0600' && character <= '\u06FF')) &&
               arabic.Entries.All(entry => entry.Any(character => character >= '\u0600' && character <= '\u06FF')) &&
-              english.Entries.Any(entry => entry.Contains("closes itself automatically", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("تُغلق نافذة عملية الإزالة تلقائيًا", StringComparison.Ordinal)),
+              english.Entries.Any(entry => entry.Contains("remembers its size, position and maximized state", StringComparison.Ordinal)) &&
+              arabic.Entries.Any(entry => entry.Contains("تتذكر النافذة الرئيسية حجمها وموضعها وحالة التكبير", StringComparison.Ordinal)),
             "English notes stay English and Arabic notes are fully localized");
     }
 

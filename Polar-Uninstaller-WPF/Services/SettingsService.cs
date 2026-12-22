@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -5,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace PolarUninstallerWpf.Services;
 
 public sealed record AppSettings(
-    string Theme = ThemeCatalog.DefaultTheme,
+    string Theme = ThemeCatalog.OpeningTheme,
     bool Arabic = false,
     bool SidebarCollapsed = false,
     string[]? CleanerCategories = null,
@@ -16,7 +17,16 @@ public sealed record AppSettings(
     bool DuplicateSortAscending = false,
     bool SelectionTipDismissed = false,
     bool ShowHiddenItems = false,
-    string? LastSeenVersion = null);
+    string? LastSeenVersion = null,
+    bool LogCollapsed = true,
+    int DesignRevision = 0,
+    bool Effects = true,
+    bool ProgramCards = true,
+    double? WindowWidth = null,
+    double? WindowHeight = null,
+    double? WindowLeft = null,
+    double? WindowTop = null,
+    bool WindowMaximized = false);
 
 public sealed class SettingsService
 {
@@ -26,11 +36,13 @@ public sealed class SettingsService
     /// setting (such as LastSeenVersion) is absent from the stored file.</summary>
     public bool HasStoredSettings { get; private set; }
     private readonly string[] paths;
+    private readonly Func<bool> arabicUiCulture;
     private string? activePath;
     private volatile AppSettings? memory;private readonly object persistence=new();private long generation;private Task lastSave=Task.CompletedTask;
 
-    public SettingsService(string? isolatedDirectory = null)
+    public SettingsService(string? isolatedDirectory = null, Func<bool>? arabicUiCulture = null)
     {
+        this.arabicUiCulture = arabicUiCulture ?? DetectArabicUiCulture;
         paths = isolatedDirectory is not null
             ? new[] { Path.Combine(isolatedDirectory, "settings.json") }
             : new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData }
@@ -38,6 +50,19 @@ public sealed class SettingsService
                 .Where(folder => !string.IsNullOrWhiteSpace(folder))
                 .Select(folder => Path.Combine(folder, "PolarUninstallerWPF-Development", "settings.json"))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>Uses the Windows display language on a fresh installation.
+    /// Stored settings always win after the user chooses a language.</summary>
+    public static bool DetectArabicUiCulture()
+    {
+        static bool IsArabic(CultureInfo culture) =>
+            culture.TwoLetterISOLanguageName.Equals("ar", StringComparison.OrdinalIgnoreCase) ||
+            culture.Name.StartsWith("ar-", StringComparison.OrdinalIgnoreCase);
+        try { if (IsArabic(CultureInfo.CurrentUICulture)) return true; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
+        try { return IsArabic(CultureInfo.InstalledUICulture); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
     }
 
     public AppSettings Load()
@@ -65,7 +90,9 @@ public sealed class SettingsService
             catch (DirectoryNotFoundException) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or System.Security.SecurityException) { LoadError = error.Message; }
         }
-        return memory=new();
+        // A fresh installation follows the Windows display language. Once a
+        // settings file exists, its saved language is always honored.
+        return memory=new AppSettings(Arabic: !HasStoredSettings && arabicUiCulture());
     }
 
     private static void MigrateThemeName(string path,string captured,string theme)

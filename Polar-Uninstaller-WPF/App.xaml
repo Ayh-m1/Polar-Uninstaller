@@ -33,9 +33,17 @@
    <Setter Property="Margin" Value="6,4"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Background="{TemplateBinding Background}" Height="1"/></ControlTemplate></Setter.Value></Setter>
   </Style>
-  <FontFamily x:Key="InterFont">./Assets/Fonts/#Inter</FontFamily>
-  <FontFamily x:Key="TajawalFont">./Assets/Fonts/#Tajawal</FontFamily>
-  <FontFamily x:Key="InterfaceFont">./Assets/Fonts/#Inter</FontFamily>
+  <FontFamily x:Key="InterFont">./Assets/Fonts/#IBM Plex Sans Arabic</FontFamily>
+  <FontFamily x:Key="TajawalFont">./Assets/Fonts/#IBM Plex Sans Arabic</FontFamily>
+  <FontFamily x:Key="InterfaceFont">./Assets/Fonts/#IBM Plex Sans Arabic</FontFamily>
+  <!-- Panorama Naskh has blank digits and no Latin letters: page titles in Arabic only. -->
+  <FontFamily x:Key="NaskhFont">./Assets/Fonts/#NT Panorama Naskh, ./Assets/Fonts/#IBM Plex Sans Arabic</FontFamily>
+  <FontFamily x:Key="DisplayFont">./Assets/Fonts/#IBM Plex Sans Arabic</FontFamily>
+  <FontWeight x:Key="DisplayWeight">Bold</FontWeight>
+  <Geometry x:Key="IconEffects">M12 3 L14.2 9.8 L21 12 L14.2 14.2 L12 21 L9.8 14.2 L3 12 L9.8 9.8 Z</Geometry>
+  <Geometry x:Key="IconPrograms">M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H20 V20 H14 Z</Geometry>
+  <Geometry x:Key="IconFreed">M12 3 V15 M7 10 L12 15 L17 10 M4 20 H20</Geometry>
+  <Geometry x:Key="IconDrive">M3 13 L6 5 H18 L21 13 V19 H3 Z M3 13 H21 M16.5 16 H17.5</Geometry>
   <SolidColorBrush x:Key="ChromeAccentText" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="AccentButtonBackground" Color="#161616"/>
   <SolidColorBrush x:Key="NotesFeatureBrush" Color="#7FD6A3"/>
@@ -74,6 +82,44 @@
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><StackPanel Orientation="Horizontal"><Border x:Name="Box" Width="22" Height="22" CornerRadius="6" BorderBrush="{DynamicResource ChromeAccent}" BorderThickness="1.2" Background="{DynamicResource ChromeBackground}" VerticalAlignment="Center"><TextBlock x:Name="Tick" Text="✓" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource ChromeText}" Visibility="Collapsed"/></Border><ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource ChromeAccent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/><Setter TargetName="Tick" Property="Foreground" Value="{DynamicResource ChromeBackground}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.6"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="TextBlock"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="NumberSubstitution.CultureSource" Value="Override"/><Setter Property="NumberSubstitution.CultureOverride" Value="en-US"/><Setter Property="NumberSubstitution.Substitution" Value="European"/></Style>
+  <Style x:Key="NavTab" TargetType="Button">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="18,0"/><Setter Property="Height" Value="42"/><Setter Property="FontSize" Value="14"/><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Grid Background="Transparent">
+     <Border x:Name="Wash" Background="{DynamicResource CalmHoverFill}" CornerRadius="21" Opacity="0"/>
+     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     <Border x:Name="Focus" BorderBrush="{DynamicResource CalmFocusBrush}" BorderThickness="2" CornerRadius="21" Visibility="Collapsed"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/><Condition Property="Tag" Value="False"/></MultiTrigger.Conditions>
+      <MultiTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.16"/></Storyboard></BeginStoryboard></MultiTrigger.EnterActions>
+      <MultiTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/></Storyboard></BeginStoryboard></MultiTrigger.ExitActions>
+     </MultiTrigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Visibility" Value="Visible"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="ToggleSwitch" TargetType="CheckBox">
+   <Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{DynamicResource HomeTextBrush}"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <Grid Background="Transparent">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <ContentPresenter VerticalAlignment="Center"/>
+     <Border x:Name="Track" Grid.Column="1" Width="46" Height="26" CornerRadius="13" BorderThickness="2" BorderBrush="{DynamicResource HomeDimBrush}" Background="Transparent">
+      <Ellipse x:Name="Knob" Width="14" Height="14" Margin="4,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{DynamicResource HomeDimBrush}"><Ellipse.RenderTransform><TranslateTransform x:Name="KnobShift"/></Ellipse.RenderTransform></Ellipse>
+     </Border>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="Track" Property="Background" Value="{DynamicResource ChromeAccent}"/><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource ChromeAccent}"/><Setter TargetName="Knob" Property="Fill" Value="{DynamicResource ChromeSecondaryBackground}"/>
+      <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+      <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+     </Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource CalmFocusBrush}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="LogEntryContainer" TargetType="ListBoxItem">
    <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="2,1"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
@@ -83,6 +129,7 @@
   </Style>
   <Style x:Key="SidebarNavButton" TargetType="Button" BasedOn="{StaticResource CalmButtonBase}" xmlns:fx="clr-namespace:PolarUninstallerWpf"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="fx:CalmHover.Nav" Value="True"/><Setter Property="fx:CalmHover.Radius" Value="10"/></Style>
   <Style x:Key="ChromeButton" TargetType="Button" BasedOn="{StaticResource CalmButtonBase}"/>
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource CalmButtonBase}" xmlns:fx="clr-namespace:PolarUninstallerWpf"><Setter Property="Background" Value="{DynamicResource AccentButtonBackground}"/><Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}"/><Setter Property="Foreground" Value="{DynamicResource ChromeAccentText}"/><Setter Property="MinHeight" Value="44"/><Setter Property="Padding" Value="22,10"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="fx:CalmHover.Kind" Value="Primary"/><Setter Property="fx:CalmHover.Radius" Value="10"/></Style>
   <Style x:Key="CalmToggleButton" TargetType="ToggleButton" BasedOn="{StaticResource CalmButtonBase}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Padding" Value="0"/></Style>
   <Style x:Key="ThemeItem" TargetType="ComboBoxItem"><Setter Property="Foreground" Value="{DynamicResource ChromeText}"/><Setter Property="Background" Value="{DynamicResource ChromeBackground}"/><Setter Property="Padding" Value="12,7"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Border x:Name="ItemBorder" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource ChromeHover}"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource ChromeAccent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <Style x:Key="ThemeCombo" TargetType="ComboBox"><Setter Property="Foreground" Value="{DynamicResource ChromeText}"/><Setter Property="ItemContainerStyle" Value="{StaticResource ThemeItem}"/><Setter Property="FontFamily" Value="{DynamicResource InterfaceFont}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid><ToggleButton Style="{StaticResource CalmToggleButton}" x:Name="ToggleButton" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}" Focusable="False"></ToggleButton><ContentPresenter Margin="12,0,26,0" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" IsHitTestVisible="False"/><TextBlock Text="⌄" Foreground="{DynamicResource ChromeText}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False"/><Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False"><Border Background="{DynamicResource ChromeBackground}" BorderBrush="{DynamicResource ChromeBorder}" BorderThickness="1" CornerRadius="8" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}"><ScrollViewer MaxHeight="280"><ItemsPresenter/></ScrollViewer></Border></Popup></Grid></ControlTemplate></Setter.Value></Setter></Style>

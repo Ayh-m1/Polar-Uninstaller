@@ -51,12 +51,12 @@ internal static class Brand144Checks
         {
             BrandingAssets.Apply(app.Resources,theme);
             var image=(BitmapImage)app.Resources["PolarLogoImage"];
-            string color=theme is "White" or "Beige"?"black":"white";
+            string color=theme is "White" or "Beige" or "Dawn Sand"?"black":"white";
             Check(image.UriSource.ToString().Contains("PU_"+color+"_shadow_128.png")&&image.IsFrozen&&ReferenceEquals(image,BrandingAssets.ForTheme(theme)),theme+": correct original logo, frozen and reused");
         }
         string installer=File.ReadAllText(Path.Combine(project,"Installer-NSIS","PolarUninstaller.nsi"));
         Check(WindowsShellIconService.IconFileName=="PolarLogo-v144-crisp.ico"&&installer.Contains("File /oname=PolarLogo-v144-crisp.ico")&&installer.Contains("\"DisplayIcon\" \"$INSTDIR\\PolarLogo-v144-crisp.ico,0\""),"Installer and shortcut refresher agree on the enlarged icon identity");
-        Check(AppInfo.Version=="1.0.150"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==2&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==2,"Version and complete bilingual v1.0.150 notes embedded");
+        Check(AppInfo.Version=="1.1.0"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==21&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==21,"Version and complete bilingual v1.1.0 notes embedded");
         Console.WriteLine($"{count} checks, {failures} failures; no real installation or pinned shortcuts changed.");
         return failures==0?0:1;
     }
