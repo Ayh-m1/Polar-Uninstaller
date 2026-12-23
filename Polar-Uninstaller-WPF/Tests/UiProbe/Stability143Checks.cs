@@ -59,7 +59,7 @@ internal static class Stability143Checks
             for(int i=0;i<12;i++){navigate.Invoke(window,new object[]{page});}
             Check(ReferenceEquals(original,content.Content),page+": repeated navigation preserves page instance");
         }
-        Check(AppInfo.Version=="1.1.0"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==21&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==21,"v1.1.0 and complete bilingual notes embedded");
+        Check(AppInfo.Version=="1.1.3"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==3&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==3,"v1.1.3 and complete bilingual notes embedded");
         Console.WriteLine($"{count} checks, {failures} failures. No personal application removal or live UI test performed.");
         return failures==0?0:1;
     }

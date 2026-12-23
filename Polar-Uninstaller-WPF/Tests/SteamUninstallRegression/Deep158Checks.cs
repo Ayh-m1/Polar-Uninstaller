@@ -35,6 +35,7 @@ internal static class Deep158Checks
             await StageIsolationAndAmbiguityChecksAsync(root);
             await BatchAssessmentChecksAsync(root);
             await BatchIsolationChecksAsync();
+            RecheckGuidanceChecks();
             SourceParityChecks();
             Console.WriteLine(passed + " deep-removal engine checks passed; only disposable fixtures were used.");
             return 0;
@@ -209,8 +210,9 @@ internal static class Deep158Checks
               personalCandidates.All(candidate => candidate.Classification == DeepLeftoverClass.Protected &&
                   !candidate.Selectable && !candidate.DefaultSelected),
             "Personal settings and profile files are Protected and can never be selected");
-        Check(scan.IsPartial && scan.PartialReasons.Any(reason => reason.Contains("content-verified", StringComparison.OrdinalIgnoreCase)),
-            "Unhashed files produce a PARTIAL scan result with an explicit reason");
+        Check(!scan.IsPartial && scan.PartialReasons.Count == 0 &&
+              largeCandidate.Classification == DeepLeftoverClass.NeedsReview && File.Exists(large),
+            "Unverified large files are preserved for explicit review without making the deep scan partial");
 
         var confirmed = scan.Candidates.Where(candidate => candidate.Classification == DeepLeftoverClass.Confirmed).ToList();
         var protectedItems = scan.Candidates.Where(candidate => candidate.Classification == DeepLeftoverClass.Protected).ToList();
@@ -230,8 +232,8 @@ internal static class Deep158Checks
         Check(applied.ProtectedExcluded >= 2 && applied.ProtectedPaths.Contains(personalSettings) &&
               applied.ProtectedPaths.Contains(personalProfile),
             "Protected items are counted and excluded with their paths reported");
-        Check(applied.Partial && applied.PartialReasons.Count == scan.PartialReasons.Count,
-            "Apply preserves the PARTIAL scan status and its reasons");
+        Check(!applied.Partial && applied.PartialReasons.Count == 0,
+            "Apply keeps a complete status when only unverified large files were preserved for review");
 
         RemovalStageSnapshot[] reported;
         lock (events) reported = events.ToArray();
@@ -240,14 +242,15 @@ internal static class Deep158Checks
         Check(reported.Any(item => item.Stage == RemovalStage.Registry && item.State == RemovalStageState.Completed) &&
               reported.Any(item => item.Stage == RemovalStage.AppDataProgramData && item.State == RemovalStageState.Running) &&
               reported.Any(item => item.Stage == RemovalStage.ProgramFiles && item.State == RemovalStageState.Running) &&
-              reported.Any(item => item.Stage == RemovalStage.ProgramFiles && item.State == RemovalStageState.Incomplete),
-            "Engine reports real Registry, AppData/ProgramData and Program Files stage events; a partial scan ends Incomplete");
+              reported.Any(item => item.Stage == RemovalStage.ProgramFiles && item.State == RemovalStageState.Completed &&
+                  item.Message.Contains("scan finished", StringComparison.OrdinalIgnoreCase)),
+            "Engine reports real Registry, AppData/ProgramData and Program Files stage events; a complete scan ends Completed even when unverified files are preserved");
         Check(reported.Any(item => item.Stage == RemovalStage.ServicesAndTasks && item.State == RemovalStageState.Unsupported),
             "Services and scheduled tasks are reported as explicitly Unsupported instead of faked");
         Check(reported.Any(item => item.Stage == RemovalStage.QuarantineOrDelete && item.State == RemovalStageState.Running) &&
-              reported.Any(item => item.Stage == RemovalStage.QuarantineOrDelete && item.State == RemovalStageState.Incomplete &&
+              reported.Any(item => item.Stage == RemovalStage.QuarantineOrDelete && item.State == RemovalStageState.Completed &&
                   item.Processed >= 1 && item.Processed <= confirmed.Count && item.Errors == 0 && item.Warnings >= applied.ProtectedExcluded),
-            "Quarantine/Delete stage events carry real processed/errors/warnings counters and stay Incomplete for a partial scan");
+            "Quarantine/Delete stage events carry real processed/errors/warnings counters and complete when cleanup finished");
         int orderedCount = confirmed.Count + protectedItems.Count;
         var quarantineStage = reporter.Snapshot(RemovalStage.QuarantineOrDelete);
         Check(quarantineStage != null && quarantineStage.HasMeasurableProgress &&
@@ -789,6 +792,88 @@ internal static class Deep158Checks
             "Batch result distinguishes succeeded, manual, skipped and failed outcomes");
     }
 
+    /// <summary>Every user-caused blocker left after a re-check must explain
+    /// the exact action the user can take, in both interface languages.</summary>
+    private static void RecheckGuidanceChecks()
+    {
+        var method = typeof(DeepUninstallerView).GetMethod("RecheckUserGuidance",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("RecheckUserGuidance must exist");
+        (string En, string Ar) Guide(IEnumerable<string> reasons, DeepLeftoverResult? review = null, string? blocker = null) =>
+            ((string En, string Ar))method.Invoke(null, new object?[] { reasons, review, blocker })!;
+
+        var store = Guide(new[] { "Microsoft Store package is still registered" });
+        Check(store.En.Contains("Microsoft Store", StringComparison.Ordinal) &&
+              store.En.Contains("Windows Settings", StringComparison.Ordinal) &&
+              store.En.Contains("administrator", StringComparison.Ordinal) &&
+              store.En.Contains("Re-run checks", StringComparison.Ordinal) &&
+              store.Ar.Contains("Microsoft Store", StringComparison.Ordinal) &&
+              store.Ar.Contains("إعدادات Windows", StringComparison.Ordinal) &&
+              store.Ar.Contains("كمسؤول", StringComparison.Ordinal) &&
+              store.Ar.Contains("إعادة تشغيل الفحوص", StringComparison.Ordinal),
+            "Re-check guidance explains how to close Microsoft Store, remove it from Windows Settings and retry as administrator in English and Arabic (v1.1.3)");
+
+        var game = Guide(new[] { "The game is still registered, or its installation folder or executable still appears present." });
+        Check(game.En.Contains("game and its launcher", StringComparison.Ordinal) &&
+              game.En.Contains("Close the game", StringComparison.Ordinal) &&
+              !game.En.Contains("Microsoft Store", StringComparison.Ordinal) &&
+              game.Ar.Contains("اللعبة واللانشر", StringComparison.Ordinal) &&
+              !game.Ar.Contains("Microsoft Store", StringComparison.Ordinal),
+            "A still-registered game gets game/launcher instructions and is never misrouted to Microsoft Store guidance (v1.1.3)");
+
+        var running = Guide(new[] { "Removal could not finish: locked by a process (Sample.exe)" });
+        Check(running.En.Contains("Close the application", StringComparison.Ordinal) &&
+              running.En.Contains("Task Manager", StringComparison.Ordinal) &&
+              running.En.Contains("Re-run checks", StringComparison.Ordinal) &&
+              running.Ar.Contains("إدارة المهام", StringComparison.Ordinal) &&
+              running.Ar.Contains("إعادة تشغيل الفحوص", StringComparison.Ordinal),
+            "A locked/running-process blocker tells the user to close the named app from Task Manager and re-run checks (v1.1.3)");
+
+        var blocked = Guide(new[] { "Automatic removal is blocked by a verified safety policy" });
+        Check(!blocked.En.Contains("Task Manager", StringComparison.Ordinal) &&
+              blocked.En.Contains("Close the program", StringComparison.Ordinal) &&
+              !blocked.Ar.Contains("إدارة المهام", StringComparison.Ordinal),
+            "The word blocked is not mistaken for a file lock in re-check guidance (v1.1.3)");
+
+        var otherUser = Guide(new[] { "The data belongs to another Windows user profile and was preserved." });
+        Check(otherUser.En.Contains("another Windows user profile", StringComparison.Ordinal) &&
+              otherUser.En.Contains("Sign in", StringComparison.Ordinal) &&
+              otherUser.Ar.Contains("ملف تعريف مستخدم Windows آخر", StringComparison.Ordinal),
+            "Protected other-user data tells the user to sign in to that Windows account in English and Arabic (v1.1.3)");
+
+        var shared = Guide(new[] { "The folder belongs to another installed application or a shared component." });
+        Check(shared.En.Contains("intentionally preserved", StringComparison.Ordinal) &&
+              shared.En.Contains("its own application", StringComparison.Ordinal) &&
+              shared.Ar.Contains("تطبيقًا آخر", StringComparison.Ordinal) &&
+              shared.Ar.Contains("مشتركًا", StringComparison.Ordinal),
+            "Shared/protected items explain they are intentionally preserved and must be removed by their own app (v1.1.3)");
+
+        var limit = Guide(new[] { "The folder contains a file larger than the scan safety limit." });
+        Check(limit.En.Contains("safety limit", StringComparison.Ordinal) &&
+              limit.En.Contains("manually", StringComparison.Ordinal) &&
+              limit.Ar.Contains("حد الأمان", StringComparison.Ordinal),
+            "Scan-limit blockers explain the safety limit and manual review in English and Arabic (v1.1.3)");
+
+        string failedPath = @"C:\Program Files\Example\data.bin";
+        var review = new DeepLeftoverResult(0, 0, 1, 0, Array.Empty<string>(), Array.Empty<string>(),
+            new[] { failedPath }, Array.Empty<string>(), new[] { "Could not be cleaned: access denied" })
+        { Partial = true, PartialReasons = new[] { "Access denied while cleaning leftovers" } };
+        var access = Guide(new[] { "Access was denied while removing the application files." }, review);
+        Check(access.En.Contains("administrator", StringComparison.Ordinal) &&
+              access.En.Contains(failedPath, StringComparison.Ordinal) &&
+              access.En.Contains("Re-run checks", StringComparison.Ordinal) &&
+              access.Ar.Contains("كمسؤول", StringComparison.Ordinal) &&
+              access.Ar.Contains(failedPath, StringComparison.Ordinal),
+            "Access-denied and failed-cleanup blockers tell the user which path failed, to run as administrator and to re-run checks in English and Arabic (v1.1.3)");
+
+        var fallback = Guide(Array.Empty<string>(), null, null);
+        Check(fallback.En.Contains("Close the program", StringComparison.Ordinal) &&
+              fallback.En.Contains("Windows Settings", StringComparison.Ordinal) &&
+              fallback.Ar.Contains("أغلق البرنامج", StringComparison.Ordinal) &&
+              fallback.En != fallback.Ar,
+            "The generic re-check blocker still gives explicit bilingual close-app/Windows Settings/administrator guidance (v1.1.3)");
+    }
+
     private static void SourceParityChecks()
     {
         string project = AppContext.BaseDirectory;
@@ -896,6 +981,61 @@ internal static class Deep158Checks
               !main.Contains("no separate program-file, AppData or Registry leftover scan was required", StringComparison.Ordinal) &&
               batch.Contains("await Uninstall(deep,card)", StringComparison.Ordinal),
             "Removal routes report ordered stages, Store removal uses the shared lifecycle helper and finishing finalizes every operation");
+        string recheck = File.ReadAllText(Path.Combine(project, "DeepUninstallerView.Recheck.cs"));
+        Check(!cleanup.Contains("TimeSpan.FromSeconds(90)", StringComparison.Ordinal) &&
+              !cleanup.Contains("budget", StringComparison.OrdinalIgnoreCase),
+            "Verified-leftover checks run to completion without artificial scan/apply time budgets");
+        Check(recheck.Contains("private bool CanRecheckProgram(string programName)", StringComparison.Ordinal) &&
+              recheck.Contains("context.Snapshot==null&&!context.StoreRoute", StringComparison.Ordinal) &&
+              recheck.Contains("!busy&&!batchActive&&monitorCancellation==null", StringComparison.Ordinal) &&
+              recheck.Contains("RecheckProgramChecksAsync(string programName)", StringComparison.Ordinal) &&
+              recheck.Contains("SeedRecheckBaseline(reporter,context.Baseline,context.Outcome,includeComputed:true)", StringComparison.Ordinal) &&
+              recheck.Contains("CleanVerifiedLeftoversAsync(context.Snapshot,current,cts.Token,reporter,reportVerification:false)", StringComparison.Ordinal) &&
+              recheck.Contains("MarkRemovalStagesComplete(reporter)", StringComparison.Ordinal) &&
+              recheck.Contains("reporter.FlushDeferredTerminal(RemovalStage.QuarantineOrDelete)", StringComparison.Ordinal) &&
+              recheck.Contains("StorePackageStillRegistered(context.Program,current)", StringComparison.Ordinal) &&
+              recheck.Contains("RemovalRouteReports.StoreFinished(reporter,BatchItemOutcome.Succeeded,absentDetail,scan,leftovers)", StringComparison.Ordinal) &&
+              recheck.Contains("recheckContexts[context.Program.Name]=context with", StringComparison.Ordinal),
+            "Re-running checks re-confirms removal from real state first, reruns cleanup only when gone, flushes deferred cleanup results and persists refreshed context for both direct and Store routes");
+        Check(main.Contains("recheckContexts.Remove(card.Name)", StringComparison.Ordinal) &&
+              batch.Contains("recheckChecks:RecheckProgramChecksAsync,canRecheck:CanRecheckProgram)", StringComparison.Ordinal) &&
+              batch.Contains("foreach(var card in selected)recheckContexts.Remove(card.Name);", StringComparison.Ordinal) &&
+              live.Contains("Func<string, Task<OperationRecheckUpdate?>>? recheckChecks", StringComparison.Ordinal) &&
+              live.Contains("Func<string, bool>? canRecheck", StringComparison.Ordinal) &&
+              live.Contains("private async Task RecheckAsync(string programName)", StringComparison.Ordinal) &&
+              live.Contains("private void ApplyRecheckCore(OperationRecheckUpdate update)", StringComparison.Ordinal) &&
+              live.Contains("hasRecheckableWarning", StringComparison.Ordinal) &&
+              live.Contains("\"Re-running checks…\"", StringComparison.Ordinal) &&
+              live.Contains("\"إعادة تشغيل الفحوص\"", StringComparison.Ordinal) &&
+              live.Contains("\"جارٍ إعادة تشغيل الفحوص…\"", StringComparison.Ordinal),
+            "Live window wires optional recheck callbacks, shows busy state and localised action labels, and suppresses auto-close while a warning needs action");
+        Check(live.Contains("ownerPlacement = CaptureOwnerPlacement(owner);", StringComparison.Ordinal) &&
+              live.Contains("RestoreOwnerPlacement();", StringComparison.Ordinal) &&
+              live.Contains("owner.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => ApplyOwnerPlacement(owner, snapshot)));", StringComparison.Ordinal) &&
+              live.Contains("owner.RestoreBounds", StringComparison.Ordinal) &&
+              mainWindow.Contains("OperationWindowOwnsPlacement()", StringComparison.Ordinal) &&
+              mainWindow.Contains("OwnedWindows.OfType<OperationLiveWindow>().Any(window => window.IsVisible)", StringComparison.Ordinal) &&
+              mainWindow.Contains("if (OperationWindowOwnsPlacement()) return;", StringComparison.Ordinal) &&
+              mainWindow.Contains("if (OperationWindowOwnsPlacement()) { placementSaveTimer.Start(); return; }", StringComparison.Ordinal) &&
+              mainWindow.Contains("if (OperationWindowOwnsPlacement()) return settings;", StringComparison.Ordinal),
+            "Closing the operation window restores the owner's exact pre-operation state and bounds on the dispatcher, and the main window never saves placement while an owned operation window is visible (v1.1.3)");
+        Check(recheck.Contains("CloseRecheckProcessesAsync(context.Program,cts.Token)", StringComparison.Ordinal) &&
+              recheck.Contains("DirectRemovalService.RunningProcesses(root)", StringComparison.Ordinal) &&
+              recheck.Contains("process.Kill();", StringComparison.Ordinal) &&
+              recheck.Contains("LauncherRemovalCoordinator.Supports(program)", StringComparison.Ordinal) &&
+              recheck.Contains("RiotGameService.IsProtectedComponent(program)", StringComparison.Ordinal) &&
+              recheck.Contains("decision.UsesOfficialUninstaller||decision.GamesEnabled", StringComparison.Ordinal) &&
+              recheck.Contains("TryRetryDirectRemovalAsync(context,current,reporter,cts.Token)", StringComparison.Ordinal) &&
+              recheck.Contains("new RemovalEngine(new SharedLeftoverScanner(quarantine:quarantine),quarantine)", StringComparison.Ordinal) &&
+              recheck.Contains("RemoveFromSnapshot(program);", StringComparison.Ordinal) &&
+              recheck.Contains("StorePackageService.FindRunningProcesses(live)", StringComparison.Ordinal) &&
+              recheck.Contains("StorePackageService.CloseRunningProcessesAsync(live,running,token)", StringComparison.Ordinal) &&
+              recheck.Contains("StorePackageService.RemoveAsync(live,current,progress,token)", StringComparison.Ordinal) &&
+              recheck.Contains("RecheckUserGuidance(reasons,review,unconfirmedReason)", StringComparison.Ordinal) &&
+              recheck.Contains("What you need to do: ", StringComparison.Ordinal) &&
+              recheck.Contains("ما عليك فعله: ", StringComparison.Ordinal) &&
+              recheck.Contains("Microsoft Store package is still registered after closing the app and retrying its removal.", StringComparison.Ordinal),
+            "Re-running checks now really closes blocking processes, retries verified direct and Store removals, records confirmed removals and attaches explicit EN/AR user guidance to genuine remaining blockers (v1.1.3)");
         string storeLeftover = File.ReadAllText(Path.Combine(project, "Services", "StoreLeftoverService.cs"));
         Check(storeLeftover.Contains("QuarantineFileAsync", StringComparison.Ordinal) &&
               !storeLeftover.Contains("Directory.Delete", StringComparison.Ordinal) &&

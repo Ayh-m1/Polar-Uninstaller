@@ -115,8 +115,16 @@ public sealed class RemovalEngine
     {
         var removedPaths=new List<string>();var failedPaths=new List<string>();var skippedPaths=new List<string>();
         var messages=new List<string>(plan.Notes);long bytes=0;int files=0,folders=0;
+        var directRunning = RemovalStageExplanationFactory.Create(
+            "No direct-removal plan applies; this route uses the official uninstaller instead.",
+            "لا تنطبق خطة حذف مباشر؛ يستخدم هذا المسار مزيل التثبيت الرسمي بدلًا من ذلك.",
+            "The official uninstaller/removal route is responsible for removing the program.",
+            "مسار مزيل التثبيت الرسمي/الإزالة هو المسؤول عن إزالة البرنامج.",
+            "No direct file deletion was performed by this stage.",
+            "لم يُنفَّذ أي حذف مباشر للملفات في هذه المرحلة.");
         reporter?.Report(RemovalStage.DirectRemoval,plan.Root!=null?RemovalStageState.Running:RemovalStageState.Skipped,
-            plan.Root!=null?"Executing the verified direct-removal plan":"No direct-removal plan applies; official removal is used");
+            plan.Root!=null?"Executing the verified direct-removal plan":"No direct-removal plan applies; official removal is used",
+            explanation:plan.Root!=null?null:directRunning);
         if(plan.Root!=null)
         {
             var root=DirectRemovalService.Validate(plan.Snapshot.Program,inventory);
@@ -195,6 +203,15 @@ public sealed class RemovalEngine
                 int fileFailed=failedPaths.Count;
                 var programState=fileFailed>0?RemovalStageState.Incomplete:RemovalStageState.Completed;
                 string programMessage=$"Quarantined {files} file(s), retained or failed {fileFailed}, skipped {skippedPaths.Count}";
+                var programExplanation=programState==RemovalStageState.Incomplete
+                    ? RemovalStageExplanationFactory.Create(
+                        $"{fileFailed} verification-approved file(s) inside the installation folder could not be quarantined and remain in place.",
+                        $"تعذر حجر {fileFailed} من ملفات التثبيت المعتمدة والتحقق منها وبقيت في مكانها.",
+                        $"Quarantined {files} file(s) whose identity was verified before the move; {skippedPaths.Count} preserved or changed item(s) were kept on purpose.",
+                        $"حُجر {files} ملفًا بعد التحقق من هويته قبل النقل؛ واحتُفظ بـ{skippedPaths.Count} عنصرًا محفوظًا أو متغيرًا عن قصد.",
+                        "The retained files remain unclean; resolve the lock or permission cause and re-run the checks.",
+                        "الملفات الباقية ما زالت دون تنظيف؛ عالج سبب القفل أو الصلاحيات ثم أعد تشغيل الفحوص.")
+                    : null;
                 foreach(var directory in plan.Directories.OrderByDescending(d=>d.Length))
                 {
                     token.ThrowIfCancellationRequested();
@@ -213,13 +230,26 @@ public sealed class RemovalEngine
                 // DirectRemoval is earlier in the checklist, so it settles
                 // before ProgramFiles; no later checkmark appears while an
                 // earlier required stage is still Running.
+                var directState=failedPaths.Count>0?RemovalStageState.Incomplete:RemovalStageState.Completed;
+                var directExplanation=directState==RemovalStageState.Incomplete
+                    ? RemovalStageExplanationFactory.Create(
+                        $"{failedPaths.Count} planned or directory item(s) could not be removed or retained safely during direct removal.",
+                        $"تعذرت إزالة أو معالجة {failedPaths.Count} من العناصر المخططة أو المجلدات بأمان أثناء الحذف المباشر.",
+                        $"{removedPaths.Count} planned item(s) were handled and verified; {skippedPaths.Count} preserved or changed item(s) were kept on purpose.",
+                        $"عُولج وتُحقق من {removedPaths.Count} من العناصر المخططة؛ واحتُفظ بـ{skippedPaths.Count} عنصرًا محفوظًا أو متغيرًا عن قصد.",
+                        "The listed failed items remain in place and require attention; resolve the cause and re-run the checks.",
+                        "العناصر الفاشلة المذكورة بقيت في مكانها وتحتاج إلى معالجة؛ عالج السبب ثم أعد تشغيل الفحوص.",
+                        string.Join(" | ", failedPaths.Take(4)))
+                    : null;
                 reporter?.Report(RemovalStage.DirectRemoval,
-                    failedPaths.Count > 0 || skippedPaths.Count > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
+                    directState,
                     $"Direct removal plan finished: {removedPaths.Count} item(s) handled, {failedPaths.Count} retained or failed, {skippedPaths.Count + plan.Notes.Count} skipped",
-                    processed: removedPaths.Count, errors: failedPaths.Count, warnings: skippedPaths.Count + plan.Notes.Count);
+                    processed: removedPaths.Count, errors: failedPaths.Count, warnings: skippedPaths.Count + plan.Notes.Count,
+                    explanation: directExplanation);
                 reporter?.Report(RemovalStage.ProgramFiles, programState, programMessage,
                     examined: plan.Files.Count, found: files + fileFailed,
-                    progressCurrent: handled, progressTotal: plan.Files.Count);
+                    progressCurrent: handled, progressTotal: plan.Files.Count,
+                    explanation: programExplanation);
                 }finally{await FileChangeHub.PublishAsync(changes).ConfigureAwait(false);}
             },token);
         }
@@ -252,13 +282,29 @@ public sealed class RemovalEngine
         string verificationMessage=remaining.Count>0?$"{remaining.Count} item(s) still remain after the pass":"No planned item remains";
         long vExamined=plan.Files.Count+plan.Directories.Count,vFound=remaining.Count,
             vProcessed=removedPaths.Count,vErrors=total.Failed,vWarnings=total.Skipped;
+        var verificationExplanation=verificationState==RemovalStageState.Incomplete
+            ? RemovalStageExplanationFactory.Create(
+                remaining.Count>0
+                    ? $"{remaining.Count} item(s) could still be found after the removal pass."
+                    : $"{total.Failed} item(s) failed during removal or cleanup.",
+                remaining.Count>0
+                    ? $"ما زال {remaining.Count} عنصرًا يمكن العثور عليه بعد جولة الإزالة."
+                    : $"فشل {total.Failed} عنصرًا أثناء الإزالة أو التنظيف.",
+                $"{removedPaths.Count} planned item(s) were handled; {total.Skipped} preserved or skipped item(s) were kept on purpose and are not counted as failures.",
+                $"عُولج {removedPaths.Count} من العناصر المخططة؛ واحتُفظ بـ{total.Skipped} عنصرًا محفوظًا أو متجاوزًا عن قصد ولا تُحتسب كأخطاء.",
+                "The remaining items were not assumed gone; review the reported failures and re-run the checks after resolving the cause.",
+                "لم يُفترض اختفاء العناصر المتبقية؛ راجع الأخطاء المذكورة وأعد تشغيل الفحوص بعد معالجة السبب.",
+                string.Join(" | ", remaining.Select(c=>c.Path).Concat(failedPaths).Take(4)))
+            : null;
         if (deferVerificationTerminal)
             reporter?.DeferTerminal(RemovalStage.Verification, verificationState, verificationMessage,
-                examined:vExamined,found:vFound,processed:vProcessed,errors:vErrors,warnings:vWarnings);
+                examined:vExamined,found:vFound,processed:vProcessed,errors:vErrors,warnings:vWarnings,
+                explanation:verificationExplanation);
         else
         {
             reporter?.Report(RemovalStage.Verification,verificationState,verificationMessage,
-                examined:vExamined,found:vFound,processed:vProcessed,errors:vErrors,warnings:vWarnings);
+                examined:vExamined,found:vFound,processed:vProcessed,errors:vErrors,warnings:vWarnings,
+                explanation:verificationExplanation);
             reporter?.FlushDeferredTerminal(RemovalStage.QuarantineOrDelete);
         }
         total=total with { Quarantined=cleanup.Quarantined+files };

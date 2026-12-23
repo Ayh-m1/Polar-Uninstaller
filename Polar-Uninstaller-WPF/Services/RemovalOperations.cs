@@ -76,6 +76,32 @@ public static class RemovalStageStateInfo
     }
 }
 
+/// <summary>Builds explicit bilingual explanations for real engine outcomes so
+/// the UI never has to fall back to a generic "stage did not complete" text.</summary>
+public static class RemovalStageExplanationFactory
+{
+    public static RemovalStageExplanation Create(string whyEn, string whyAr,
+        string verifiedEn, string verifiedAr, string uncheckedEn, string uncheckedAr, string? technical = null) =>
+        new(new LocalizedStageText(whyEn, whyAr),
+            new LocalizedStageText(verifiedEn, verifiedAr),
+            new LocalizedStageText(uncheckedEn, uncheckedAr),
+            string.IsNullOrWhiteSpace(technical) ? null : new LocalizedStageText(technical!));
+
+    public static RemovalStageExplanation Partial(string scopeEnglish, string scopeArabic,
+        IEnumerable<string> reasons, string verifiedEn, string verifiedAr,
+        string uncheckedEn, string uncheckedAr)
+    {
+        var list = reasons.Where(reason => !string.IsNullOrWhiteSpace(reason))
+            .Distinct(StringComparer.Ordinal).Take(4).ToArray();
+        string detail = string.Join(" | ", list);
+        string whyEn = detail.Length == 0
+            ? "The " + scopeEnglish + " did not finish completely."
+            : "The " + scopeEnglish + " could not finish completely: " + detail;
+        string whyAr = "تعذر إكمال " + scopeArabic + " بالكامل؛ راجع التفاصيل الفنية للأسباب.";
+        return Create(whyEn, whyAr, verifiedEn, verifiedAr, uncheckedEn, uncheckedAr, detail);
+    }
+}
+
 public sealed record RemovalStageSnapshot(
     string OperationId,
     string ProgramName,
@@ -115,6 +141,15 @@ public sealed record RemovalFinalSummary(
     string Verification,
     string? VerificationEnglish = null,
     string? VerificationArabic = null);
+
+/// <summary>Refreshed result of a user-requested re-run of the unfinished
+/// checks for one finished program in the live operation window.</summary>
+public sealed record OperationRecheckUpdate(
+    string ProgramName,
+    IReadOnlyList<RemovalStageSnapshot> Snapshots,
+    BatchItemOutcome Outcome,
+    string? Detail,
+    RemovalFinalSummary Summary);
 
 /// <summary>The ordered checklist shown by the live removal window. It matches
 /// the real engine stages; a row is checked only after the engine reports the
@@ -318,6 +353,13 @@ public sealed class RemovalOperationReporter
         }
     }
 
+    /// <summary>Drops a staged terminal result for a stage when a later real
+    /// engine phase produced a more accurate outcome for that same stage.</summary>
+    public void DiscardDeferredTerminal(RemovalStage stage)
+    {
+        lock (gate) deferred.Remove(stage);
+    }
+
     /// <summary>Publishes a previously deferred real terminal stage result.
     /// Safe to call repeatedly; a stage without a deferred result is ignored.</summary>
     public void FlushDeferredTerminal(RemovalStage stage)
@@ -400,7 +442,20 @@ public sealed class RemovalOperationReporter
             }
             else
             {
-                Report(action.Stage, action.State, action.Message);
+                string whyArabic = action.State switch
+                {
+                    RemovalStageState.Failed => "توقفت العملية قبل أن تُكمل هذه المرحلة.",
+                    RemovalStageState.Skipped => "لم تتطلب هذه العملية تشغيل هذه المرحلة.",
+                    _ => "انتهت العملية قبل أن تُبلغ هذه المرحلة عن اكتمالها."
+                };
+                var explanation = RemovalStageExplanationFactory.Create(
+                    action.Message, whyArabic,
+                    "Only work actually reported by the engine was counted; nothing was assumed.",
+                    "لم يُحتسب إلا العمل الذي أبلغ عنه المحرك فعليًا؛ ولم يُفترض شيء.",
+                    "Anything not explicitly shown as completed or not required remains unchecked.",
+                    "أي نطاق لم يظهر صراحةً كمكتمل أو غير مطلوب يبقى غير مفحوص.",
+                    action.Message);
+                Report(action.Stage, action.State, action.Message, explanation: explanation);
             }
         }
 
@@ -543,11 +598,23 @@ public static class RemovalRouteReports
 
     public static void ReportSkippedScanStages(RemovalOperationReporter? reporter, string reason)
     {
-        reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Skipped, reason);
-        reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Skipped, reason);
-        reporter?.Report(RemovalStage.Registry, RemovalStageState.Skipped, reason);
+        var explanation = RemovalStageExplanationFactory.Create(
+            reason,
+            "لم يُشغَّل فحص بقايا البرنامج في هذا المسار؛ راجع السبب التقني المذكور.",
+            "No program-file, AppData, Registry or leftover cleanup scope was checked by this route.",
+            "لم يُفحص أي نطاق من ملفات البرنامج أو AppData أو Registry أو تنظيف البقايا في هذا المسار.",
+            "These scopes remain unchecked by this route and are not assumed clean.",
+            "تبقى هذه النطاقات غير مفحوصة في هذا المسار ولا يُفترض نظافتها.",
+            reason);
+        reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Skipped, reason, explanation: explanation);
+        reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Skipped, reason, explanation: explanation);
+        reporter?.Report(RemovalStage.Registry, RemovalStageState.Skipped, reason, explanation: explanation);
         reporter?.Report(RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
-            "Service and scheduled-task leftover scanning is not supported in this build.");
+            "Service and scheduled-task leftover scanning is not supported in this build.",
+            explanation: new RemovalStageExplanation(
+                new LocalizedStageText("This build has no service or scheduled-task scanner.", "هذا الإصدار لا يملك فاحصًا للخدمات أو المهام المجدولة."),
+                new LocalizedStageText("No service or scheduled-task cleanup was attempted or claimed.", "لم تُجرَ أو يُدَّعَ أي تنظيف للخدمات أو المهام المجدولة."),
+                new LocalizedStageText("Services and scheduled tasks remain unchecked by Polar in this build.", "تبقى الخدمات والمهام المجدولة غير مفحوصة بواسطة Polar في هذا الإصدار.")));
     }
 
     public static void StoreStarted(RemovalOperationReporter? reporter) =>

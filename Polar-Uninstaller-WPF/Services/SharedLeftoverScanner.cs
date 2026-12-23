@@ -237,7 +237,14 @@ public sealed class SharedLeftoverScanner
         if(!installationPresent||verifiedRemoval)
             reporter?.Report(RemovalStage.Registry,RemovalStageState.Completed,"Registry cleanup scan finished",examined:before.Registry.Count,found:registryFound);
         else
-            reporter?.Report(RemovalStage.Registry,RemovalStageState.Skipped,"Registry scan skipped: the installation still appears present");
+            reporter?.Report(RemovalStage.Registry,RemovalStageState.Skipped,"Registry scan skipped: the installation still appears present",
+                explanation: RemovalStageExplanationFactory.Create(
+                    "The installation still appears present, so exact uninstall registrations were not scanned or removed by this pass.",
+                    "ما زال التثبيت يبدو موجودًا؛ لذلك لم تُفحص أو تُزل تسجيلات إلغاء التثبيت المطابقة في هذه الجولة.",
+                    "Executable and registration safety checks were evaluated before deciding to skip this cleanup.",
+                    "جُريت فحوص أمان الملف التنفيذي والتسجيل قبل قرار تخطي هذا التنظيف.",
+                    "Exact uninstall registration and leftover keys remain untouched; verify the program state before retrying.",
+                    "تسجيل إلغاء التثبيت المطابق والمفاتيح المتبقية بقيت دون تغيير؛ تحقق من حالة البرنامج قبل إعادة المحاولة."));
         return result.Where(candidate=>includePersonalData||!candidate.RequiresSeparateDataConsent).ToArray();
     }
 
@@ -349,14 +356,26 @@ public sealed class SharedLeftoverScanner
             .ToArray();
         var quarantineState = failed > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed;
         string quarantineMessage = $"Removed {removed} (quarantined {quarantined}), skipped {skipped}, failed {failed}";
+        var quarantineExplanation = quarantineState == RemovalStageState.Incomplete
+            ? RemovalStageExplanationFactory.Create(
+                $"{failed} verified leftover item(s) could not be cleaned and remain in place.",
+                $"تعذر تنظيف {failed} من عناصر البقايا المتحقق منها وبقيت في مكانها.",
+                $"{removed} verified leftover item(s) were handled and verified; {skipped} item(s) were skipped safely.",
+                $"عُولج وتُحقق من {removed} من عناصر البقايا المتحقق منها؛ وتُخطي {skipped} عنصرًا بأمان.",
+                "Failed leftover items remain and were not assumed cleaned; resolve the cause and re-run the checks.",
+                "عناصر البقايا التي تعذر تنظيفها بقيت ولم يُفترض تنظيفها؛ عالج السبب ثم أعد تشغيل الفحوص.",
+                string.Join(" | ", failedPaths.Take(4)))
+            : null;
         if (deferTerminal)
             reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete, quarantineState, quarantineMessage,
                 processed: removed, errors: failed, warnings: skipped,
-                progressCurrent: candidates.Count, progressTotal: candidates.Count);
+                progressCurrent: candidates.Count, progressTotal: candidates.Count,
+                explanation: quarantineExplanation);
         else
             reporter?.Report(RemovalStage.QuarantineOrDelete, quarantineState, quarantineMessage,
                 processed: removed, errors: failed, warnings: skipped,
-                progressCurrent: candidates.Count, progressTotal: candidates.Count);
+                progressCurrent: candidates.Count, progressTotal: candidates.Count,
+                explanation: quarantineExplanation);
         return new LeftoverCleanupResult(
             removed, skipped, failed, folders, files, registry, registrySkipped, registryFailed, shortcuts, bytes,
             removedPaths, skippedPaths, failedPaths, remaining, messages) { Quarantined = quarantined };

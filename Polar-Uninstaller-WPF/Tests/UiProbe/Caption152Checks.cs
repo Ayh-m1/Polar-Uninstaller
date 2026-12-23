@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shell;
+using System.IO;
 using PolarUninstallerWpf;
 using PolarUninstallerWpf.Services;
 
@@ -39,9 +40,12 @@ internal static partial class Parts146Checks
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
+            var order = new[] { "UpdateButton", "ThemeButton", "LangButton", "EffectsButton" }
+                .Select(name => ((Button)main.FindName(name)).TransformToAncestor(header).Transform(new Point())).ToArray();
             Check(dock.TransformToAncestor(root).Transform(new Point()).Y == header.ActualHeight &&
-                commands.FlowDirection == (rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight),
-                $"{rtl}: unified header has no second header row and language controls follow direction");
+                commands.FlowDirection == FlowDirection.LeftToRight &&
+                order.Zip(order.Skip(1), (left, right) => left.X < right.X).All(ascending => ascending),
+                $"{rtl}: unified header has no second header row and keeps the same left-to-right control order in every language");
             var commandBounds = commands.TransformToAncestor(header).TransformBounds(new Rect(commands.RenderSize));
             var maxBounds = maximize.TransformToAncestor(header).TransformBounds(new Rect(maximize.RenderSize));
             Check(commandBounds.Right < maxBounds.Left && maxBounds.Right <= header.ActualWidth,
@@ -61,6 +65,28 @@ internal static partial class Parts146Checks
             picker.SelectedItem = theme;
             Check(maximize.Foreground is SolidColorBrush brush && brush.Color == (Color)ColorConverter.ConvertFromString(palette.Text),
                 $"{theme}: caption text follows the live theme");
+        }
+        bool previousAllowed = Motion.Allowed;
+        try
+        {
+            Motion.Allowed = false;
+            Check(!Motion.Enabled, "The app Effects switch off disables app motion");
+            Motion.Allowed = true;
+            Check(Motion.Enabled, "The app Effects switch on enables app motion regardless of Windows animation or Remote Desktop settings");
+        }
+        finally { Motion.Allowed = previousAllowed; }
+        string projectRoot = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(projectRoot, "PolarUninstallerWpf.csproj")))
+            projectRoot = Directory.GetParent(projectRoot)!.FullName;
+        string motionSource = File.ReadAllText(Path.Combine(projectRoot, "Motion.cs"));
+        Check(motionSource.Contains("Enabled => Allowed") &&
+              !motionSource.Contains("ClientAreaAnimation") && !motionSource.Contains("IsRemoteSession"),
+            "Motion depends only on the app's own Effects switch, not Windows animation or Remote Desktop flags");
+        foreach (string file in new[] { "CalmHover.cs", "CalmRow.cs", "ProgramIconView.cs", "ReleaseNotesView.cs", "FileBrowserView.Interactions.cs" })
+        {
+            string source = File.ReadAllText(Path.Combine(projectRoot, file));
+            Check(!source.Contains("ClientAreaAnimation") && !source.Contains("IsRemoteSession") && !source.Contains("MenuAnimation"),
+                file + " animations follow the app Effects switch instead of Windows flags");
         }
         return Finish("Caption152");
 

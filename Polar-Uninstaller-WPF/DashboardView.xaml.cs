@@ -219,7 +219,7 @@ public partial class DashboardView : UserControl
     private async Task RefreshHistoryCoreAsync()
     {
         IReadOnlyList<UninstallHistoryEntry> entries;
-        try { entries=await history.LoadAsync(); }
+        try { entries=await history.LoadWithResolvedSizesAsync(inventory.Current?.Programs); }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { entries=Array.Empty<UninstallHistoryEntry>(); }
         if(!IsLoaded)return;
         ApplyHistory(entries);
@@ -335,7 +335,9 @@ public partial class DashboardView : UserControl
             var scanTask=string.IsNullOrWhiteSpace(scope)?Task.FromResult<StorageSnapshot?>(null):RefreshScopeAsync(scope,cts.Token);
             await Task.WhenAll(drivesTask,inventoryTask,historyTask,freedTask,scanTask);
             cts.Token.ThrowIfCancellationRequested();
-            UpdateOverview();ApplyHistory(historyTask.Result);
+            var historyEntries=await history.ResolveMissingSizesAsync(historyTask.Result,inventory.Current?.Programs,cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            UpdateOverview();ApplyHistory(historyEntries);
             updatingDrives=true;
             try{string? selected=(DriveSelector.SelectedItem as DriveSummary)?.Name;DriveSelector.ItemsSource=drivesTask.Result;DriveSelector.SelectedItem=drivesTask.Result.FirstOrDefault(d=>d.Name==selected)??drivesTask.Result.FirstOrDefault();ShowDrive(DriveSelector.SelectedItem as DriveSummary);}
             finally{updatingDrives=false;}

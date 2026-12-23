@@ -1,5 +1,44 @@
 [
   {
+    "version": "1.1.3",
+    "en": [
+      "Fixes: Closing the removal operation window manually now closes only that window and leaves the main window at the same size, position and state instead of shrinking or resizing it.",
+      "Fixes: Re-run checks in Deep Uninstaller now actually resolves unfinished steps: it closes processes blocking the program, retries a verified removal or Microsoft Store package removal when it is safe, and records the result. When a blocker needs you, the window explains exactly what to close or do and where to finish it, in English and Arabic.",
+      "Fixes: Dashboard Recent Uninstalls now resolves and shows a real detected size for removed programs and games even when the old history entry was saved without one, and only shows Unknown when the size truly cannot be recovered."
+    ],
+    "ar": [
+      "إصلاحات: إغلاق نافذة عملية الإزالة يدويًا يغلق تلك النافذة فقط ويُبقي النافذة الرئيسية بالحجم والموضع والحالة نفسها بدل تصغيرها أو تغيير حجمها.",
+      "إصلاحات: زر «إعادة تشغيل الفحوص» في الإزالة العميقة يعالج الآن الخطوات غير المكتملة فعلًا: يغلق العمليات التي تعيق البرنامج، ويعيد محاولة الإزالة المتحقق منها أو إزالة حزمة Microsoft Store عندما يكون ذلك آمنًا، ويسجل النتيجة. وعندما يحتاج الأمر إلى تدخلك تشرح النافذة بالعربية والإنجليزية ما يجب إغلاقه أو فعله بالضبط وأين تُكمل الإزالة.",
+      "إصلاحات: تعرض «آخر عمليات الإزالة» في لوحة المعلومات الآن حجمًا حقيقيًا مكتشفًا للبرامج والألعاب المُزالة حتى لو حُفظ سجلها القديم بلا حجم، ولا تُظهر «غير معروف» إلا عندما يتعذر استعادة الحجم فعلًا."
+    ]
+  },
+  {
+    "version": "1.1.2",
+    "en": [
+      "Fixes: The English title bar now keeps the same control order as the Arabic title bar instead of flipping it: update status, theme, language, then effects from left to right.",
+      "Fixes: Programs and games removed from Deep Uninstaller now keep their detected size in Dashboard Recent Uninstalls, using the size already measured for the card or measuring the folder before removal instead of showing Unknown.",
+      "Fixes: Effects and animations now run whenever the app's own Effects switch is on, even if Windows animations are turned off or the PC is connected through Remote Desktop, so the Effects button matches what the app actually does."
+    ],
+    "ar": [
+      "إصلاحات: يحافظ شريط العنوان الإنجليزي الآن على ترتيب عناصر شريط العنوان العربي نفسه بدل عكسه: حالة التحديث ثم المظهر ثم اللغة ثم المؤثرات من اليسار إلى اليمين.",
+      "إصلاحات: تحتفظ البرامج والألعاب المُزالة من الإزالة العميقة الآن بحجمها المكتشف في «آخر عمليات الإزالة» بلوحة المعلومات، باستخدام الحجم المقيس للبطاقة أو قياس المجلد قبل الإزالة بدل إظهار «غير معروف».",
+      "إصلاحات: تعمل المؤثرات والحركات الآن كلما كان مفتاح المؤثرات في البرنامج مفعّلًا، حتى لو كانت حركات Windows متوقفة أو كان الجهاز متصلًا عبر سطح المكتب البعيد، فيطابق زر المؤثرات ما يفعله البرنامج فعلًا."
+    ]
+  },
+  {
+    "version": "1.1.1",
+    "en": [
+      "Improvements: Removal checks in Deep Uninstaller now run to full completion instead of stopping at old time limits, so leftover files are checked and cleaned in one pass.",
+      "Improvements: When a removal finishes with a yellow or red warning, the warning card now has a Re-run checks button that retries the unfinished checks without removing the program again.",
+      "Fixes: Preserved personal data, apps that share a product name, and large files kept for review no longer count as incomplete checks or show the yellow \"Some required checks did not finish\" warning."
+    ],
+    "ar": [
+      "تحسينات: تعمل فحوص الإزالة في الإزالة العميقة الآن حتى الاكتمال الكامل بدل التوقف عند حدود الوقت القديمة، فتُفحص ملفات البقايا وتُنظَّف في جولة واحدة.",
+      "تحسينات: عندما تنتهي الإزالة بتحذير أصفر أو أحمر، تعرض بطاقة التحذير الآن زر «إعادة تشغيل الفحوص» لإعادة محاولة الفحوص غير المكتملة دون إزالة البرنامج مرة أخرى.",
+      "إصلاحات: لم تعد البيانات الشخصية المحفوظة والتطبيقات التي تشارك اسم المنتج والملفات الكبيرة المحفوظة للمراجعة تُحتسب كفحوص غير مكتملة أو تُظهر تحذير «فحوص مطلوبة لم تكتمل» الأصفر."
+    ]
+  },
+  {
     "version": "1.1.0",
     "en": [
       "New Features: Tabs along the top replace the sidebar, with a highlight that slides to the open page, and Ctrl+1 to Ctrl+6 switch pages.",

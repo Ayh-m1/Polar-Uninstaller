@@ -90,7 +90,10 @@ public partial class MainWindow
 
     private void RefreshCaptionLabels()
     {
-        HeaderCommands.FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        // Same left-to-right order in both languages: update, theme, language, effects.
+        // Arabic used to mirror these controls through FlowDirection, which flipped them
+        // back and forth whenever the interface language changed.
+        HeaderCommands.FlowDirection = FlowDirection.LeftToRight;
         bool maximized = WindowState == WindowState.Maximized;
         CaptionMaximizeGlyph.Data = maximized ? RestoreGlyph : MaximizeGlyph;
         SetLabel(CaptionMenu, L("Window menu", "قائمة النافذة"));

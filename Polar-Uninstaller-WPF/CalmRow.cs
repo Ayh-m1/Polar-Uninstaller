@@ -16,7 +16,7 @@ public static class CalmRow
         void Apply()
         {
             double opacity=row.IsMouseOver&&row.IsEnabled?1:0;
-            if((!SystemParameters.ClientAreaAnimation||SystemParameters.IsRemoteSession)||!row.IsEnabled){overlay.BeginAnimation(UIElement.OpacityProperty,null);overlay.Opacity=opacity;}
+            if(!Motion.Enabled||!row.IsEnabled){overlay.BeginAnimation(UIElement.OpacityProperty,null);overlay.Opacity=opacity;}
             else overlay.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(opacity,TimeSpan.FromSeconds(.5)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseInOut}});
         }
         row.MouseEnter+=(_,_)=>Apply();row.MouseLeave+=(_,_)=>Apply();row.IsEnabledChanged+=(_,_)=>Apply();

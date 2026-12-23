@@ -104,7 +104,7 @@ internal static class Explorer144Checks
             double text=L(pair.Value.Text),background=L(pair.Value.Card);double ratio=(Math.Max(text,background)+.05)/(Math.Min(text,background)+.05);
             Check(ratio>=4.5,"Primary detail/header/status text exceeds AA on "+pair.Key);
         }
-        Check(AppInfo.Version=="1.1.0","Version is v1.1.0");
+        Check(AppInfo.Version=="1.1.3","Version is v1.1.3");
         Console.WriteLine($"{count} checks, {failures} failures. Fixtures only; no deletion, installation or personal files touched. Renders: {root}");
         return failures==0?0:1;
     }

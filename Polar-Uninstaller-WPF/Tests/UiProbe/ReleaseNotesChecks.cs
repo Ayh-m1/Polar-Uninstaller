@@ -982,9 +982,9 @@ internal static partial class Parts146Checks
             string locale = arabic ? "ar" : "en";
             var releases = ReleaseNotesService.Load(arabic);
             var release = ReleaseNotesService.FindCurrent(releases, AppInfo.Version);
-            Check(release is not null && !release.HasStructuredChanges && release.Changes.Count == 21
-                && release.FixCount == 2 && release.ImprovementCount == 19 && release.Changes[0].IsImprovement,
-                $"{locale}: the installed v{AppInfo.Version} page shows 21 changes (19 changes, 2 fixes) from the legacy entry list [structured={release?.HasStructuredChanges}, changes={release?.Changes.Count}, imp={release?.ImprovementCount}, fix={release?.FixCount}]");
+            Check(release is not null && !release.HasStructuredChanges && release.Changes.Count == 3
+                && release.FixCount == 3 && release.ImprovementCount == 0 && release.Changes[0].IsFix,
+                $"{locale}: the installed v{AppInfo.Version} page shows 3 fixes from the legacy entry list [structured={release?.HasStructuredChanges}, changes={release?.Changes.Count}, imp={release?.ImprovementCount}, fix={release?.FixCount}]");
             var view = new ReleaseNotesView(arabic);
             var (surface, _) = WnLayout(view, 1320);
             var version = WnFind<TextBlock>(view, "NotesVersion")!;
@@ -992,10 +992,10 @@ internal static partial class Parts146Checks
             var cards = WnFind<Panel>(view, "NotesCards")!;
             var firstCard = (Border)cards.Children[0];
             var firstLabel = WnDescendants<TextBlock>(firstCard).FirstOrDefault(block => block.FontSize == 12 && block.FontWeight == FontWeights.Bold);
-            Check(version.Text == "v" + AppInfo.Version && cards.Children.Count == 21
-                && WnDescendants<Button>(tabs).Count() == 3
-                && firstLabel is not null && WnPlain(firstLabel.Text) == (arabic ? "تغيير" : "CHANGE"),
-                $"{locale}: the production page shows v{AppInfo.Version} with 21 cards, All/Changes/Fix tabs and localised type labels (version='{version.Text}', cards={cards.Children.Count}, tabs={WnDescendants<Button>(tabs).Count()}, label='{(firstLabel == null ? "<null>" : WnPlain(firstLabel.Text))}')");
+            Check(version.Text == "v" + AppInfo.Version && cards.Children.Count == 3
+                && WnDescendants<Button>(tabs).Count() == 2
+                && firstLabel is not null && WnPlain(firstLabel.Text) == (arabic ? "مُصلَح" : "FIXED"),
+                $"{locale}: the production page shows v{AppInfo.Version} with 3 fix cards, All/Fix tabs and localised fix labels (version='{version.Text}', cards={cards.Children.Count}, tabs={WnDescendants<Button>(tabs).Count()}, label='{(firstLabel == null ? "<null>" : WnPlain(firstLabel.Text))}')");
             WnScreenshot(IOPath.Combine(evidence, $"current-v{AppInfo.Version}-{locale}.png"), surface, 1320, Math.Max(900, surface.ActualHeight));
             surface.Child = null;
         }

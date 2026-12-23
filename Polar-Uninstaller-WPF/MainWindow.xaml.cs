@@ -92,7 +92,13 @@ public partial class MainWindow : Window
         logCollapsed = settings.LogCollapsed;
         ApplyLogState();
         ApplySavedWindowPlacement(settings);
-        placementSaveTimer.Tick += (_, _) => { placementSaveTimer.Stop(); if (ready) SaveSettings(); };
+        placementSaveTimer.Tick += (_, _) =>
+        {
+            placementSaveTimer.Stop();
+            if (!ready) return;
+            if (OperationWindowOwnsPlacement()) { placementSaveTimer.Start(); return; }
+            SaveSettings();
+        };
         StateChanged += (_, _) =>
         {
             if (WindowState != WindowState.Minimized)
@@ -156,6 +162,9 @@ public partial class MainWindow : Window
         // The window can only report a real placement after it has been shown.
         // Before that, keep any saved placement untouched.
         if (!IsLoaded || !IsVisible) return settings;
+        // A live removal-operation window covers the main window; its lifetime
+        // must never rewrite the saved placement or state of the main window.
+        if (OperationWindowOwnsPlacement()) return settings;
         Rect bounds = WindowState == WindowState.Normal
             ? new Rect(Left, Top, Width, Height)
             : RestoreBounds;
@@ -174,9 +183,15 @@ public partial class MainWindow : Window
         };
     }
 
+    private bool OperationWindowOwnsPlacement() =>
+        OwnedWindows.OfType<OperationLiveWindow>().Any(window => window.IsVisible);
+
     private void SchedulePlacementSave()
     {
         if (!ready || !IsLoaded || !IsVisible) return;
+        // An owned removal-operation window may briefly activate or cover the
+        // main window; never persist a transient placement while it is open.
+        if (OperationWindowOwnsPlacement()) return;
         placementSaveTimer.Stop();
         placementSaveTimer.Start();
     }

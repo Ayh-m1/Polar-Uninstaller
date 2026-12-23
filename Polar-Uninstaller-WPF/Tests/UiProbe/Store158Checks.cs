@@ -46,13 +46,19 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.1.0" && english?.Version == "1.1.0" && arabic?.Version == "1.1.0" &&
-              english?.Entries.Count == 21 && arabic?.Entries.Count == 21,
-            "Version is v1.1.0 and both bilingual release-note entries are embedded");
+        Check(AppInfo.Version == "1.1.3" && english?.Version == "1.1.3" && arabic?.Version == "1.1.3" &&
+              english?.Entries.Count == 3 && arabic?.Entries.Count == 3,
+            "Version is v1.1.3 and both bilingual release-note entries are embedded");
         Check(!UpdateNoticeService.ShouldShow("1.0.160", "1.1.0", true) &&
               !UpdateNoticeService.ShouldShow(null, "1.1.0", true) &&
+              !UpdateNoticeService.ShouldShow("1.1.0", "1.1.1", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.1.1", true) &&
+              !UpdateNoticeService.ShouldShow("1.1.1", "1.1.2", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.1.2", true) &&
+              !UpdateNoticeService.ShouldShow("1.1.2", "1.1.3", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.1.3", true) &&
               UpdateNoticeService.ShouldShow("1.0.155", "1.0.156", true),
-            "The one-time important update notice is suppressed for v1.1.0 only");
+            "The one-time important update notice is suppressed for v1.1.0, v1.1.1, v1.1.2 and v1.1.3 only");
         var storeEnglish = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(false), "1.0.158");
         var storeArabic = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(true), "1.0.158");
         Check(storeEnglish?.Entries.Any(entry => entry.Contains("Microsoft Store", StringComparison.Ordinal) &&

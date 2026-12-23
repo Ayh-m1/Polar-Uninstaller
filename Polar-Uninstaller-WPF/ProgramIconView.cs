@@ -54,7 +54,7 @@ public sealed class ProgramIconView : Grid
             if(resolved.Method!=IconResolutionMethod.Legacy&&ComponentIconPolicy.UseNeutral(program,resolved)){ShowFallback(true);return;}
             image.Source=resolved.Image;image.Visibility=Visibility.Visible;IconSource=resolved.Image;
             badge.Visibility=tint.Visibility=letter.Visibility=component.Visibility=Visibility.Collapsed;
-            if(SystemParameters.ClientAreaAnimation&&!SystemParameters.IsRemoteSession)image.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(120)){FillBehavior=FillBehavior.Stop});
+            if(Motion.Enabled)image.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(120)){FillBehavior=FillBehavior.Stop});
         }
         catch(OperationCanceledException){ }
         catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException){CrashDiagnostics.Record("Application icon",e);}

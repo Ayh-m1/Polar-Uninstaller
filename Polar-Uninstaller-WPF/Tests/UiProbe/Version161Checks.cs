@@ -296,32 +296,70 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.1.0" && english?.Version == "1.1.0" && arabic?.Version == "1.1.0" &&
-              english?.Entries.Count == 21 && arabic?.Entries.Count == 21,
-            "Version is v1.1.0 with twenty-one bilingual release-note bullets");
-        Check(english != null && english.Entries.Any(entry => entry.Contains("Select All and Clear All", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("Quarantine window", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("SHA256SUMS.txt", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("Tabs along the top", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("labeled Effects button", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("Send button that sends your report directly", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("labels its general category Changes", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("update status button is back", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("theme you choose is always remembered", StringComparison.Ordinal)) &&
-              english.Entries.Any(entry => entry.Contains("view button shows a list icon", StringComparison.Ordinal)) &&
-              arabic != null && arabic.Entries.Any(entry => entry.Contains("تحديد الكل", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("نافذة الحجر", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("SHA256SUMS.txt", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("تبويبات في الأعلى", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("زرًّا موسومًا للمؤثرات", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("زر إرسال يرسل البلاغ مباشرة", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("فئة التغييرات «تغيير»", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("عاد زر حالة التحديث", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("يُتذكَّر المظهر الذي تختاره دائمًا", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("زر العرض أيقونة قائمة", StringComparison.Ordinal)),
+        Check(AppInfo.Version == "1.1.3" && english?.Version == "1.1.3" && arabic?.Version == "1.1.3" &&
+              english?.Entries.Count == 3 && arabic?.Entries.Count == 3 &&
+              english?.FixCount == 3 && arabic?.FixCount == 3 &&
+              english?.ImprovementCount == 0 && arabic?.ImprovementCount == 0,
+            "Version is v1.1.3 with three bilingual fix bullets");
+        Check(english != null && english.Entries.Any(entry => entry.Contains("Closing the removal operation window manually now closes only that window", StringComparison.OrdinalIgnoreCase)) &&
+              english.Entries.Any(entry => entry.Contains("Re-run checks in Deep Uninstaller now actually resolves unfinished steps", StringComparison.OrdinalIgnoreCase)) &&
+              english.Entries.Any(entry => entry.Contains("Dashboard Recent Uninstalls now resolves and shows a real detected size", StringComparison.OrdinalIgnoreCase)) &&
+              arabic != null && arabic.Entries.Any(entry => entry.Contains("إغلاق نافذة عملية الإزالة يدويًا", StringComparison.Ordinal)) &&
+              arabic.Entries.Any(entry => entry.Contains("إعادة تشغيل الفحوص", StringComparison.Ordinal) && entry.Contains("Microsoft Store", StringComparison.Ordinal)) &&
+              arabic.Entries.Any(entry => entry.Contains("آخر عمليات الإزالة", StringComparison.Ordinal) && entry.Contains("غير معروف", StringComparison.Ordinal)),
+            "Release notes describe the v1.1.3 main-window placement, working re-run checks and resolved history size fixes in both languages");
+        var english112 = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(false), "1.1.2");
+        var arabic112 = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(true), "1.1.2");
+        Check(english112?.Entries.Count == 3 && arabic112?.Entries.Count == 3 &&
+              english112.Entries.Any(entry => entry.Contains("English title bar now keeps the same control order", StringComparison.OrdinalIgnoreCase)) &&
+              english112.Entries.Any(entry => entry.Contains("Dashboard Recent Uninstalls", StringComparison.OrdinalIgnoreCase)) &&
+              english112.Entries.Any(entry => entry.Contains("Effects switch is on", StringComparison.OrdinalIgnoreCase)) &&
+              arabic112 != null && arabic112.Entries.Any(entry => entry.Contains("ترتيب عناصر شريط العنوان العربي", StringComparison.Ordinal)) &&
+              arabic112.Entries.Any(entry => entry.Contains("آخر عمليات الإزالة", StringComparison.Ordinal)) &&
+              arabic112.Entries.Any(entry => entry.Contains("مفتاح المؤثرات", StringComparison.Ordinal)),
+            "Release notes keep the v1.1.2 title bar, removal size and effects fixes in both languages");
+        var english111 = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(false), "1.1.1");
+        var arabic111 = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(true), "1.1.1");
+        Check(english111?.Entries.Count == 3 && arabic111?.Entries.Count == 3 &&
+              english111.Entries.Any(entry => entry.Contains("run to full completion", StringComparison.OrdinalIgnoreCase)) &&
+              english111.Entries.Any(entry => entry.Contains("Re-run checks button", StringComparison.OrdinalIgnoreCase)) &&
+              english111.Entries.Any(entry => entry.Contains("no longer count as incomplete checks", StringComparison.OrdinalIgnoreCase)) &&
+              arabic111 != null && arabic111.Entries.Any(entry => entry.Contains("حتى الاكتمال الكامل", StringComparison.Ordinal)) &&
+              arabic111.Entries.Any(entry => entry.Contains("إعادة تشغيل الفحوص", StringComparison.Ordinal)) &&
+              arabic111.Entries.Any(entry => entry.Contains("فحوص غير مكتملة", StringComparison.Ordinal)),
+            "Release notes describe the v1.1.1 completion and recheck changes in both languages");
+        var english110 = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(false), "1.1.0");
+        var arabic110 = ReleaseNotesService.FindCurrent(ReleaseNotesService.Load(true), "1.1.0");
+        Check(english110?.Entries.Count == 21 && arabic110?.Entries.Count == 21 &&
+              english110.Entries.Any(entry => entry.Contains("Select All and Clear All", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("Quarantine window", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("SHA256SUMS.txt", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("Tabs along the top", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("labeled Effects button", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("Send button that sends your report directly", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("labels its general category Changes", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("update status button is back", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("theme you choose is always remembered", StringComparison.Ordinal)) &&
+              english110.Entries.Any(entry => entry.Contains("view button shows a list icon", StringComparison.Ordinal)) &&
+              arabic110 != null && arabic110.Entries.Any(entry => entry.Contains("تحديد الكل", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("نافذة الحجر", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("SHA256SUMS.txt", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("تبويبات في الأعلى", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("زرًّا موسومًا للمؤثرات", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("زر إرسال يرسل البلاغ مباشرة", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("فئة التغييرات «تغيير»", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("عاد زر حالة التحديث", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("يُتذكَّر المظهر الذي تختاره دائمًا", StringComparison.Ordinal)) &&
+              arabic110.Entries.Any(entry => entry.Contains("زر العرض أيقونة قائمة", StringComparison.Ordinal)),
             "Release notes describe the v1.1.0 changes in both languages");
         Check(!UpdateNoticeService.ShouldShow("1.0.160", "1.1.0", true) &&
-              !UpdateNoticeService.ShouldShow(null, "1.1.0", true),
-            "The v1.1.0 upgrade notice remains suppressed");
+              !UpdateNoticeService.ShouldShow(null, "1.1.0", true) &&
+              !UpdateNoticeService.ShouldShow("1.1.0", "1.1.1", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.1.1", true) &&
+              !UpdateNoticeService.ShouldShow("1.1.1", "1.1.2", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.1.2", true) &&
+              !UpdateNoticeService.ShouldShow("1.1.2", "1.1.3", true) &&
+              !UpdateNoticeService.ShouldShow(null, "1.1.3", true),
+            "The v1.1.0, v1.1.1, v1.1.2 and v1.1.3 upgrade notices remain suppressed");
     }
 }

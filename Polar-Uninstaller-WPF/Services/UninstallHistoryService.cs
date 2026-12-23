@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
@@ -42,10 +43,10 @@ public sealed record UninstallHistoryCapture(
 public static class UninstallHistoryFormat
 {
     public static string Size(UninstallHistoryEntry entry, bool arabic) =>
-        entry.SizeBytes is long bytes ? DisplayFormat.Size(bytes, arabic) : arabic ? "غير معروف" : "Unknown";
+        entry.SizeBytes is > 0 and long bytes ? DisplayFormat.Size(bytes, arabic) : arabic ? "غير معروف" : "Unknown";
 
     public static string Size(long? bytes, bool arabic) =>
-        bytes is long value ? DisplayFormat.Size(value, arabic) : arabic ? "غير معروف" : "Unknown";
+        bytes is > 0 and long value ? DisplayFormat.Size(value, arabic) : arabic ? "غير معروف" : "Unknown";
 
     public static string Date(UninstallHistoryEntry entry, bool arabic)
     {
@@ -115,6 +116,128 @@ public sealed class UninstallHistoryService
     public Task<IReadOnlyList<UninstallHistoryEntry>> LoadAsync(CancellationToken token = default) =>
         Task.Run<IReadOnlyList<UninstallHistoryEntry>>(() => LoadCore(), token);
 
+    /// <summary>Loads history and fills real sizes for older rows that were
+    /// saved without one, whenever the size is still available from the
+    /// current inventory, the last inventory snapshot, the shared size cache
+    /// or the application folder itself. Resolved sizes are persisted so later
+    /// Dashboard loads show them immediately.</summary>
+    public async Task<IReadOnlyList<UninstallHistoryEntry>> LoadWithResolvedSizesAsync(
+        IReadOnlyList<InstalledProgram>? currentInventory = null, CancellationToken token = default,
+        IReadOnlyList<InstalledProgram>? inventorySnapshot = null)
+    {
+        var entries = await LoadAsync(token).ConfigureAwait(false);
+        return await ResolveMissingSizesAsync(entries, currentInventory, token, inventorySnapshot).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<UninstallHistoryEntry>> ResolveMissingSizesAsync(
+        IReadOnlyList<UninstallHistoryEntry> entries,
+        IReadOnlyList<InstalledProgram>? currentInventory = null, CancellationToken token = default,
+        IReadOnlyList<InstalledProgram>? inventorySnapshot = null)
+    {
+        if (entries.Count == 0) return entries;
+        var snapshot = inventorySnapshot ??
+            await Task.Run(() => InventorySnapshotService.Load(), token).ConfigureAwait(false);
+        var resolved = new ConcurrentDictionary<int, long>();
+        using var slots = new SemaphoreSlim(3, 3);
+        var tasks = new List<Task>();
+        for (int index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            if (entry.SizeBytes is > 0) continue;
+            int capturedIndex = index;
+            tasks.Add(Task.Run(async () =>
+            {
+                await slots.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    long? bytes = await ResolveEntrySizeAsync(entry, currentInventory, snapshot, token).ConfigureAwait(false);
+                    if (bytes is > 0) resolved[capturedIndex] = bytes.Value;
+                }
+                finally { slots.Release(); }
+            }, token));
+        }
+        if (tasks.Count == 0) return entries;
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        if (resolved.IsEmpty) return entries;
+        var updates = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var updated = new UninstallHistoryEntry[entries.Count];
+        for (int index = 0; index < entries.Count; index++)
+        {
+            updated[index] = resolved.TryGetValue(index, out long bytes) && bytes > 0
+                ? entries[index] with { SizeBytes = bytes }
+                : entries[index];
+            if (updated[index].SizeBytes is > 0)
+                updates[EntryKey(updated[index])] = updated[index].SizeBytes!.Value;
+        }
+        await PersistResolvedSizesAsync(updates, token).ConfigureAwait(false);
+        return updated;
+    }
+
+    private static async Task<long?> ResolveEntrySizeAsync(UninstallHistoryEntry entry,
+        IReadOnlyList<InstalledProgram>? currentInventory, IReadOnlyList<InstalledProgram> snapshot,
+        CancellationToken token)
+    {
+        static long? Positive(long? value) => value is > 0 ? value : null;
+        static long? KnownProgramSize(InstalledProgram program) =>
+            Positive(ReportedSize(program)) ??
+            Positive(ApplicationSizeService.TryGetCached(program.Location, out long? cached) ? cached : null);
+
+        InstalledProgram? match = currentInventory?.FirstOrDefault(program => Matches(entry, program));
+        match ??= snapshot.FirstOrDefault(program => Matches(entry, program));
+        if (match != null && KnownProgramSize(match) is long fromProgram) return fromProgram;
+        if (Positive(ApplicationSizeService.TryGetCached(entry.Location, out long? cachedEntry) ? cachedEntry : null) is long fromCache)
+            return fromCache;
+        string location = !string.IsNullOrWhiteSpace(entry.Location) ? entry.Location : match?.Location ?? "";
+        if (string.IsNullOrWhiteSpace(location)) return null;
+        string key = ApplicationSizeService.NormalizeKey(location);
+        if (key.Length == 0 || !Directory.Exists(key)) return null;
+        return await TryMeasureBoundedAsync(key, token).ConfigureAwait(false);
+    }
+
+    private static async Task<long?> TryMeasureBoundedAsync(string location, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            long? bytes = await ApplicationSizeService.MeasureAsync(location, timeout.Token).ConfigureAwait(false);
+            return bytes is > 0 ? bytes : null;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or ArgumentException) { return null; }
+    }
+
+    private static string EntryKey(UninstallHistoryEntry entry) => !string.IsNullOrWhiteSpace(entry.OperationId)
+        ? "op|" + entry.OperationId
+        : "id|" + entry.Name + "|" + entry.RemovedAt.UtcTicks + "|" + entry.Location;
+
+    private async Task PersistResolvedSizesAsync(IReadOnlyDictionary<string, long> resolved, CancellationToken token)
+    {
+        if (resolved.Count == 0) return;
+        try
+        {
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var stored = LoadCore().ToList();
+                bool changed = false;
+                for (int index = 0; index < stored.Count; index++)
+                {
+                    if (stored[index].SizeBytes is > 0) continue;
+                    if (!resolved.TryGetValue(EntryKey(stored[index]), out long bytes) || bytes <= 0) continue;
+                    stored[index] = stored[index] with { SizeBytes = bytes };
+                    changed = true;
+                }
+                if (changed)
+                    SaveCore(stored.OrderByDescending(entry => entry.RemovedAt).Take(StorageLimit).ToList());
+            }
+            finally { gate.Release(); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or NotSupportedException or ArgumentException) { }
+    }
+
     /// <summary>
     /// Captures the icon and pre-removal size. This never throws; missing values
     /// are represented as an empty icon file and a null size.
@@ -124,16 +247,15 @@ public sealed class UninstallHistoryService
         string? operationId = null,
         bool includeIcon = true,
         CancellationToken token = default,
-        bool measureFolder = true)
+        bool measureFolder = true,
+        long? knownSizeBytes = null)
     {
         string id = string.IsNullOrWhiteSpace(operationId) ? Guid.NewGuid().ToString("N") : operationId;
         long? size = null;
         string iconFile = "";
         try
         {
-            var sizeTask = measureFolder
-                ? TryMeasureSizeAsync(program, token)
-                : Task.FromResult<long?>(ReportedSize(program));
+            var sizeTask = ResolveSizeAsync(program, knownSizeBytes, measureFolder, token);
             var iconTask = includeIcon ? SaveIconAsync(program, token) : Task.FromResult("");
             await Task.WhenAll(sizeTask, iconTask);
             size = sizeTask.Result;
@@ -275,6 +397,21 @@ public sealed class UninstallHistoryService
         if (!string.IsNullOrWhiteSpace(program.Source)) return program.Source.Trim();
         string? source = program.Sources?.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         return string.IsNullOrWhiteSpace(source) ? "Windows" : source.Trim();
+    }
+
+    /// <summary>Resolves the pre-removal size: registered/launcher metadata first,
+    /// then the size already measured for the Deep Uninstaller card, then the shared
+    /// application-size cache, and finally a bounded folder measurement when allowed.
+    /// Keeps game, Store and Epic history rows from showing Unknown when a real size
+    /// was already known or measurable before removal.</summary>
+    private static Task<long?> ResolveSizeAsync(InstalledProgram program, long? knownSizeBytes, bool measureFolder, CancellationToken token)
+    {
+        if (ReportedSize(program) is long reported) return Task.FromResult<long?>(reported);
+        if (knownSizeBytes is long known && known > 0) return Task.FromResult<long?>(known);
+        if (ApplicationSizeService.TryGetCached(program.Location, out long? cached) && cached is long cachedBytes && cachedBytes > 0)
+            return Task.FromResult<long?>(cachedBytes);
+        if (!measureFolder || string.IsNullOrWhiteSpace(program.Location)) return Task.FromResult<long?>(null);
+        return TryMeasureSizeAsync(program, token);
     }
 
     /// <summary>

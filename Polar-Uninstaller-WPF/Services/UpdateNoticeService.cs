@@ -8,8 +8,8 @@ public static class UpdateNoticeService
 {
     public const string NoticeVersion = "1.1.0";
 
-    // v1.1.0 ships without the one-time upgrade notice.
-    private static readonly Version SuppressedVersion = new(1, 1, 0);
+    // v1.1.0, v1.1.1, v1.1.2 and v1.1.3 ship without the one-time upgrade notice.
+    private static readonly Version[] SuppressedVersions = { new(1, 1, 0), new(1, 1, 1), new(1, 1, 2), new(1, 1, 3) };
 
     /// <summary>True when this launch follows an upgrade. Older settings files
     /// predate <c>LastSeenVersion</c>, so an existing settings file counts as an
@@ -17,7 +17,7 @@ public static class UpdateNoticeService
     public static bool ShouldShow(string? lastSeen, string current, bool hadStoredSettings)
     {
         if (!System.Version.TryParse((current ?? "").Trim(), out var running)) return false;
-        if (running == SuppressedVersion) return false;
+        if (SuppressedVersions.Any(version => running == version)) return false;
         if (string.IsNullOrWhiteSpace(lastSeen)) return hadStoredSettings;
         return System.Version.TryParse(lastSeen.Trim(), out var previous) && previous < running;
     }

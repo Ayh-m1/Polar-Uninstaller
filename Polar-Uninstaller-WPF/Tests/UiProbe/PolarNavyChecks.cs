@@ -90,7 +90,7 @@ internal static class PolarNavyChecks
         var options=ThemeCatalog.All.Select(pair=>{var p=pair.Value;return new ThemeOption(pair.Key,pair.Key,p.Background,p.Glow,p.Card,p.Border,p.Accent,p.Text,p.Dim,p.Sidebar,p.Hover,p.SecondaryBackground,p.SecondaryAccent,p.AccentText);}).ToArray();
         var gallery=new ThemeGalleryView(options);gallery.Open(ThemeCatalog.DefaultTheme,true);
         Check(((Panel)gallery.FindName("Cards")).Children.Count==ThemeCatalog.All.Count&&gallery.PendingTheme==ThemeCatalog.DefaultTheme&&gallery.FlowDirection==FlowDirection.RightToLeft,"Appearance Gallery includes all catalog previews and Arabic selection");
-        Check(ReleaseNotesService.LoadCurrent(false)?.Version=="1.1.0"&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==21,"Bilingual v1.1.0 notes are embedded");
+        Check(ReleaseNotesService.LoadCurrent(false)?.Version=="1.1.3"&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==3,"Bilingual v1.1.3 notes are embedded");
         foreach(bool rtl in new[]{false,true})
         {
             Set("arabic",rtl);Set("page","home");render.Invoke(window,new object?[]{true,null});

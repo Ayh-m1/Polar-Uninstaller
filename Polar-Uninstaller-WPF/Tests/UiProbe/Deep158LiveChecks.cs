@@ -213,6 +213,8 @@ internal static partial class Parts146Checks
         LiveCancelledBatch158Checks();
         LiveCancelAndMotion158Checks();
         LiveAutoClose160Checks();
+        LiveOwnerPlacementChecks();
+        LiveRecheck161Checks();
         LiveMetadataAndArabic158Checks();
         LiveNarrow158Checks();
         LiveTenPrograms158Checks();
@@ -1111,6 +1113,425 @@ internal static partial class Parts146Checks
         }
         Pump();
         Check(heldClosed, "The held-open finished window still closes normally when the user closes it");
+    }
+
+    // ───────────────────────── 5c. Closing the live window leaves the owner unchanged (v1.1.3) ─────────────────────────
+
+    private static void LiveOwnerPlacementChecks()
+    {
+        static Rect OwnerRect(Window window) => new(window.Left, window.Top, window.Width, window.Height);
+        static bool SameRect(Rect a, Rect b) =>
+            Math.Abs(a.Left - b.Left) <= 0.5 && Math.Abs(a.Top - b.Top) <= 0.5 &&
+            Math.Abs(a.Width - b.Width) <= 0.5 && Math.Abs(a.Height - b.Height) <= 0.5;
+        void FinishLive(OperationLiveWindow live)
+        {
+            live.StartProgram(LiveAppA, 1, 1);
+            Pump();
+            live.FinishProgram(LiveAppA, BatchItemOutcome.Succeeded, null, LiveSummary(BatchItemOutcome.Succeeded, true));
+            live.FinishBatch("Removed and verified.", "تمت الإزالة والتحقق.");
+            Pump();
+        }
+        void WaitClosed(Func<bool> condition)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                Pump();
+                System.Threading.Thread.Sleep(15);
+            }
+            Pump();
+        }
+
+        // 1. Normal owner: a manual close restores it even if closing transiently shrinks it.
+        var owner = new Window
+        {
+            Left = -4000, Top = -4000, Width = 640, Height = 420, WindowStartupLocation = WindowStartupLocation.Manual,
+            ShowInTaskbar = false, ShowActivated = false, Content = new Border { Width = 120, Height = 80 }
+        };
+        bool normalClosed = false;
+        try
+        {
+            owner.Show();
+            Pump();
+            var original = OwnerRect(owner);
+            var live = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, owner,
+                "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false, resolveProgramIcons: false)
+            { ShowInTaskbar = false, ShowActivated = false };
+            live.Closing += (_, _) =>
+            {
+                // Simulate a transient owner resize during the operation window's close.
+                owner.Width = 320; owner.Height = 180;
+            };
+            live.Closed += (_, _) =>
+            {
+                normalClosed = true;
+                // Even a late Closed handler cannot leave the owner shrunk; the
+                // queued dispatcher verification re-applies the snapshot.
+                owner.Width = 300; owner.Height = 170;
+            };
+            live.Show();
+            Pump();
+            FinishLive(live);
+            live.Close();
+            WaitClosed(() => normalClosed);
+            Check(normalClosed && !live.IsVisible && owner.IsVisible && owner.WindowState == WindowState.Normal &&
+                  SameRect(OwnerRect(owner), original) && owner.Owner == null,
+                $"Closing the finished operation window manually leaves a normal owner at its exact pre-operation bounds ({OwnerRect(owner)} vs {original})");
+        }
+        finally
+        {
+            owner.Close();
+            Pump();
+        }
+
+        // 2. Maximized owner keeps maximized state and restore bounds.
+        var maxOwner = new Window
+        {
+            Left = -4000, Top = -4000, Width = 700, Height = 450, WindowStartupLocation = WindowStartupLocation.Manual,
+            ShowInTaskbar = false, Content = new Border { Width = 120, Height = 80 }
+        };
+        bool maxClosed = false;
+        try
+        {
+            maxOwner.Show();
+            Pump();
+            maxOwner.WindowState = WindowState.Maximized;
+            Pump();
+            var restore = maxOwner.RestoreBounds;
+            var liveMax = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, maxOwner,
+                "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false, resolveProgramIcons: false)
+            { ShowInTaskbar = false };
+            liveMax.Closed += (_, _) => maxClosed = true;
+            liveMax.Show();
+            Pump();
+            FinishLive(liveMax);
+            liveMax.Close();
+            WaitClosed(() => maxClosed);
+            Check(maxClosed && !liveMax.IsVisible && maxOwner.IsVisible &&
+                  maxOwner.WindowState == WindowState.Maximized && SameRect(maxOwner.RestoreBounds, restore),
+                $"Closing the operation window leaves a maximized owner maximized with its restore bounds unchanged (state={maxOwner.WindowState}, restore={maxOwner.RestoreBounds} vs {restore})");
+        }
+        finally
+        {
+            maxOwner.Close();
+            Pump();
+        }
+
+        // 3. Auto-close after completion restores the owner too.
+        var autoOwner = new Window
+        {
+            Left = -4000, Top = -4000, Width = 720, Height = 440, WindowStartupLocation = WindowStartupLocation.Manual,
+            ShowInTaskbar = false, ShowActivated = false, Content = new Border { Width = 120, Height = 80 }
+        };
+        bool autoClosed = false;
+        try
+        {
+            autoOwner.Show();
+            Pump();
+            var original = OwnerRect(autoOwner);
+            var liveAuto = new OperationLiveWindow(false, "Removal operation — " + LiveAppA, new[] { LiveAppA }, autoOwner,
+                "Removal operation — " + LiveAppA, LiveArabicTitle, motionEnabled: false, resolveProgramIcons: false,
+                autoCloseDelay: TimeSpan.FromMilliseconds(150))
+            { ShowInTaskbar = false, ShowActivated = false };
+            liveAuto.Closed += (_, _) => autoClosed = true;
+            liveAuto.Show();
+            Pump();
+            FinishLive(liveAuto);
+            WaitClosed(() => autoClosed);
+            Check(autoClosed && !liveAuto.IsVisible && autoOwner.IsVisible &&
+                  autoOwner.WindowState == WindowState.Normal && SameRect(OwnerRect(autoOwner), original),
+                $"Auto-closing a finished operation window leaves the owner at its exact pre-operation bounds ({OwnerRect(autoOwner)} vs {original})");
+        }
+        finally
+        {
+            autoOwner.Close();
+            Pump();
+        }
+    }
+
+    // ───────────────────────── 5b. Recheck action after warnings/failures (v1.1.2) ─────────────────────────
+
+    private static OperationRecheckUpdate LiveCleanRecheck(string program) =>
+        new(program, new[]
+        {
+            LiveSnap("recheck", program, RemovalStage.Analyzing, RemovalStageState.Completed,
+                "Removal plan prepared", examined: 2, found: 3, processed: 2),
+            LiveSnap("recheck", program, RemovalStage.OfficialUninstaller, RemovalStageState.Skipped,
+                "Direct removal route; the official uninstaller is not used"),
+            LiveSnap("recheck", program, RemovalStage.DirectRemoval, RemovalStageState.Completed,
+                "Files removed", examined: 3, found: 3, processed: 3),
+            LiveSnap("recheck", program, RemovalStage.ProgramFiles, RemovalStageState.Completed,
+                "Program files checked", examined: 8, found: 8, processed: 8),
+            LiveSnap("recheck", program, RemovalStage.AppDataProgramData, RemovalStageState.Completed,
+                "AppData checked", examined: 2, found: 2, processed: 2),
+            LiveSnap("recheck", program, RemovalStage.Registry, RemovalStageState.Completed,
+                "Registry entries checked", examined: 4, found: 4, processed: 4),
+            LiveSnap("recheck", program, RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
+                "Service and scheduled-task leftover scanning is not supported in this build."),
+            LiveSnap("recheck", program, RemovalStage.QuarantineOrDelete, RemovalStageState.Completed,
+                "Quarantine completed", examined: 1, found: 1, processed: 1),
+            LiveSnap("recheck", program, RemovalStage.Verification, RemovalStageState.Completed,
+                "Removal verified", examined: 3, found: 3, processed: 3)
+        }, BatchItemOutcome.Succeeded, null, LiveSummary(BatchItemOutcome.Succeeded, verified: true, warnings: 0, errors: 0));
+
+    private static void LiveRecheck161Checks()
+    {
+        string title = "Removal operation — " + LiveAppA;
+        var partialExplanation = LiveEx(
+            "Two leftover items need manual review because they may belong to another application.",
+            "The installation folder was scanned and confirmed cache files were moved to Quarantine.",
+            "Shared libraries in Common Files were not checked.",
+            @"Details: C:\Program Files\Common Files\Shared\library.dll");
+
+        void RunWarning(OperationLiveWindow window, RemovalOperationReporter reporter)
+        {
+            LiveReport(reporter, window, RemovalStage.Analyzing, RemovalStageState.Completed, "Removal plan prepared",
+                examined: 2, found: 3, processed: 2);
+            LiveReport(reporter, window, RemovalStage.OfficialUninstaller, RemovalStageState.Skipped,
+                "Direct removal route; the official uninstaller is not used");
+            LiveReport(reporter, window, RemovalStage.DirectRemoval, RemovalStageState.Completed, "Files removed",
+                examined: 3, found: 3, processed: 3);
+            LiveReport(reporter, window, RemovalStage.ProgramFiles, RemovalStageState.Partial,
+                "4 of 6 leftover files were quarantined; 2 were preserved for review",
+                examined: 6, found: 6, processed: 3, warnings: 1, explanation: partialExplanation);
+            LiveReport(reporter, window, RemovalStage.AppDataProgramData, RemovalStageState.Completed, "AppData checked",
+                examined: 2, found: 2, processed: 2);
+            LiveReport(reporter, window, RemovalStage.Registry, RemovalStageState.Completed, "Registry entries checked",
+                examined: 1, found: 1, processed: 1);
+            LiveReport(reporter, window, RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
+                "Service and scheduled-task leftover scanning is not supported in this build.");
+            LiveReport(reporter, window, RemovalStage.QuarantineOrDelete, RemovalStageState.Completed,
+                "Quarantine completed", examined: 1, found: 1, processed: 1);
+            window.FinishProgram(LiveAppA, BatchItemOutcome.Succeeded, null,
+                LiveSummary(BatchItemOutcome.Succeeded, verified: true, warnings: 2, errors: 0, quarantined: 3,
+                    protectedSkipped: 2, uncertain: 4,
+                    incompleteScans: new[] { "Shared libraries in Common Files were not checked." }));
+            window.FinishBatch("Completed with notes.", "اكتملت مع ملاحظات.");
+            Pump();
+        }
+
+        static void WaitUntil(Func<bool> condition)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(3))
+            {
+                Pump();
+                System.Threading.Thread.Sleep(10);
+            }
+            Pump();
+        }
+
+        static string ButtonText(Button button) =>
+            LiveDescendants<TextBlock>(button).Select(block => block.Text).FirstOrDefault() ?? "";
+
+        // 1. Warning card offers the action, shows busy state, then refreshes to a clean result.
+        var gate = new TaskCompletionSource<OperationRecheckUpdate?>();
+        int calls = 0;
+        string? requested = null;
+        var live = new OperationLiveWindow(false, title, new[] { LiveAppA }, null, title, LiveArabicTitle,
+            motionEnabled: false, resolveProgramIcons: false,
+            recheckChecks: name => { calls++; requested = name; return gate.Task; },
+            canRecheck: _ => true) { ShowInTaskbar = false };
+        var frame = LiveMount(live, 1000, 900);
+        live.StartProgram(LiveAppA, 1, 1);
+        Pump();
+        var reporter = new RemovalOperationReporter(LiveAppA);
+        reporter.Updated += snapshot => live.Update(snapshot);
+        RunWarning(live, reporter);
+        LiveRelayout(live, frame);
+        LiveOpenDetails(live, frame);
+        LiveRelayout(live, frame);
+
+        var warningAction = LiveFind<Button>(frame, "OpLedgerNotChecked_Action");
+        Check(warningAction != null && ReferenceEquals(live.RecheckButton, warningAction) && warningAction.IsEnabled &&
+              ButtonText(warningAction) == "Re-run checks" &&
+              AutomationProperties.GetName(warningAction) == "Re-run checks" &&
+              live.CurrentView!.Ledger.ShowNotCheckedCard && !live.IsRechecking && live.CanRecheck(LiveAppA),
+            $"A yellow warning card shows one enabled Re-run checks button under the explanation ready to re-run the unfinished checks (button={warningAction != null}, text='{(warningAction == null ? "" : ButtonText(warningAction))}')");
+
+        LiveClick(warningAction!);
+        Pump();
+        LiveRelayout(live, frame);
+        var busyAction = live.RecheckButton;
+        Check(live.IsRechecking && calls == 1 && requested == LiveAppA && busyAction != null &&
+              !busyAction.IsEnabled && ButtonText(busyAction) == "Re-running checks…" && live.CanRecheck(LiveAppA),
+            $"While checks are being re-run the button stays visible, disables and reads Re-running checks… (busy={live.IsRechecking}, calls={calls}, enabled={busyAction?.IsEnabled}, text='{(busyAction == null ? "" : ButtonText(busyAction))}')");
+
+        gate.SetResult(LiveCleanRecheck(LiveAppA));
+        WaitUntil(() => !live.IsRechecking);
+        LiveRelayout(live, frame);
+        Check(live.CurrentView!.Status == OperationProgramStatus.Completed && live.CurrentView.Tone == OperationTone.Success &&
+              !live.CurrentView.Ledger.ShowNotCheckedCard && live.RecheckButton == null &&
+              LiveFind<Button>(frame, "OpLedgerNotChecked_Action") == null &&
+              live.CurrentView.Chips.All(chip => chip.Text != "required checks did not finish"),
+            "After refreshed checks finish cleanly the warning card and its button disappear and the result turns Completed");
+        frame.Child = null;
+
+        // 2. No action when the host says checks cannot be re-run.
+        var blocked = new OperationLiveWindow(false, title, new[] { LiveAppA }, null, title, LiveArabicTitle,
+            motionEnabled: false, resolveProgramIcons: false,
+            recheckChecks: _ => Task.FromResult<OperationRecheckUpdate?>(null),
+            canRecheck: _ => false) { ShowInTaskbar = false };
+        var blockedFrame = LiveMount(blocked, 1000, 900);
+        blocked.StartProgram(LiveAppA, 1, 1);
+        Pump();
+        var blockedReporter = new RemovalOperationReporter(LiveAppA);
+        blockedReporter.Updated += snapshot => blocked.Update(snapshot);
+        RunWarning(blocked, blockedReporter);
+        LiveRelayout(blocked, blockedFrame);
+        LiveOpenDetails(blocked, blockedFrame);
+        LiveRelayout(blocked, blockedFrame);
+        Check(blocked.CurrentView!.Ledger.ShowNotCheckedCard && blocked.RecheckButton == null &&
+              LiveFind<Button>(blockedFrame, "OpLedgerNotChecked_Action") == null &&
+              !blocked.CanRecheck(LiveAppA),
+            "No recheck button is shown when the host reports checks cannot be re-run right now");
+        blockedFrame.Child = null;
+
+        // 3. A red Failed removal card gets the action; with no handler it never appears.
+        var failedPlain = new OperationLiveWindow(false, title, new[] { LiveAppA }, null, title, LiveArabicTitle,
+            motionEnabled: false, resolveProgramIcons: false) { ShowInTaskbar = false };
+        var failedPlainFrame = LiveMount(failedPlain, 1000, 900);
+        failedPlain.StartProgram(LiveAppA, 1, 1);
+        Pump();
+        var failedPlainReporter = new RemovalOperationReporter(LiveAppA);
+        failedPlainReporter.Updated += snapshot => failedPlain.Update(snapshot);
+        LiveReport(failedPlainReporter, failedPlain, RemovalStage.Analyzing, RemovalStageState.Completed,
+            "Removal plan prepared", examined: 2, found: 3, processed: 2);
+        LiveReport(failedPlainReporter, failedPlain, RemovalStage.OfficialUninstaller, RemovalStageState.Skipped,
+            "Direct removal route; the official uninstaller is not used");
+        var failureExplanation = LiveEx("Access was denied while removing the program.", "The plan was prepared.",
+            "Files and registry entries after the failure were not removed.");
+        LiveReport(failedPlainReporter, failedPlain, RemovalStage.DirectRemoval, RemovalStageState.Failed,
+            "Access denied while removing files", examined: 2, found: 2, processed: 1, errors: 1,
+            explanation: failureExplanation);
+        failedPlain.FinishProgram(LiveAppA, BatchItemOutcome.Failed, null,
+            LiveSummary(BatchItemOutcome.Failed, verified: false, warnings: 0, errors: 1));
+        failedPlain.FinishBatch("Operation failed.", "فشلت العملية.");
+        Pump();
+        LiveRelayout(failedPlain, failedPlainFrame);
+        LiveOpenDetails(failedPlain, failedPlainFrame);
+        LiveRelayout(failedPlain, failedPlainFrame);
+        Check(failedPlain.CurrentView!.Status == OperationProgramStatus.Failed && failedPlain.RecheckButton == null &&
+              LiveFind<Button>(failedPlainFrame, "OpLedgerRemoved_Action") == null &&
+              !failedPlain.CanRecheck(LiveAppA),
+            "A red Failed card shows no recheck button when no recheck handler is available");
+        failedPlainFrame.Child = null;
+
+        bool failedInvoked = false;
+        var failed = new OperationLiveWindow(false, title, new[] { LiveAppA }, null, title, LiveArabicTitle,
+            motionEnabled: false, resolveProgramIcons: false,
+            recheckChecks: name => { failedInvoked = true; return Task.FromResult<OperationRecheckUpdate?>(LiveCleanRecheck(name)); },
+            canRecheck: _ => true) { ShowInTaskbar = false };
+        var failedFrame = LiveMount(failed, 1000, 900);
+        failed.StartProgram(LiveAppA, 1, 1);
+        Pump();
+        var failedReporter = new RemovalOperationReporter(LiveAppA);
+        failedReporter.Updated += snapshot => failed.Update(snapshot);
+        LiveReport(failedReporter, failed, RemovalStage.Analyzing, RemovalStageState.Completed,
+            "Removal plan prepared", examined: 2, found: 3, processed: 2);
+        LiveReport(failedReporter, failed, RemovalStage.OfficialUninstaller, RemovalStageState.Skipped,
+            "Direct removal route; the official uninstaller is not used");
+        LiveReport(failedReporter, failed, RemovalStage.DirectRemoval, RemovalStageState.Completed,
+            "Files removed", examined: 3, found: 3, processed: 3);
+        LiveReport(failedReporter, failed, RemovalStage.ProgramFiles, RemovalStageState.Completed,
+            "Program files removed", examined: 8, found: 8, processed: 8);
+        LiveReport(failedReporter, failed, RemovalStage.AppDataProgramData, RemovalStageState.Completed,
+            "AppData checked", examined: 2, found: 2, processed: 2);
+        LiveReport(failedReporter, failed, RemovalStage.Registry, RemovalStageState.Completed,
+            "Registry entries checked", examined: 4, found: 4, processed: 4);
+        LiveReport(failedReporter, failed, RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
+            "Service and scheduled-task leftover scanning is not supported in this build.");
+        LiveReport(failedReporter, failed, RemovalStage.QuarantineOrDelete, RemovalStageState.Completed,
+            "Quarantine completed", examined: 1, found: 1, processed: 1);
+        LiveReport(failedReporter, failed, RemovalStage.Verification, RemovalStageState.Skipped,
+            "Verification was skipped after removal failed");
+        failed.FinishProgram(LiveAppA, BatchItemOutcome.Failed, null,
+            LiveSummary(BatchItemOutcome.Failed, verified: false, warnings: 0, errors: 1));
+        failed.FinishBatch("Operation failed.", "فشلت العملية.");
+        Pump();
+        LiveRelayout(failed, failedFrame);
+        LiveOpenDetails(failed, failedFrame);
+        LiveRelayout(failed, failedFrame);
+        var failedAction = LiveFind<Button>(failedFrame, "OpLedgerRemoved_Action");
+        Check(failed.CurrentView!.Status == OperationProgramStatus.Failed &&
+              !failed.CurrentView.Ledger.ShowNotCheckedCard &&
+              failedAction != null && ReferenceEquals(failed.RecheckButton, failedAction) && failedAction.IsEnabled &&
+              ButtonText(failedAction) == "Re-run checks" &&
+              LiveFind<Button>(failedFrame, "OpLedgerNotChecked_Action") == null,
+            "A red Failed removal card shows the Re-run checks action under its explanation when no yellow Not-checked card is shown");
+        LiveClick(failedAction!);
+        WaitUntil(() => failedInvoked && !failed.IsRechecking);
+        LiveRelayout(failed, failedFrame);
+        Check(failedInvoked && failed.CurrentView!.Status == OperationProgramStatus.Completed &&
+              failed.CurrentView.Tone == OperationTone.Success &&
+              LiveFind<Button>(failedFrame, "OpLedgerRemoved_Action") == null && failed.RecheckButton == null,
+            "Re-running checks from the red Failed card replaces the failure with the refreshed Completed result");
+        failedFrame.Child = null;
+
+        // 4. Arabic label and busy label.
+        var arabicGate = new TaskCompletionSource<OperationRecheckUpdate?>();
+        var arabicLive = new OperationLiveWindow(true, LiveArabicTitle, new[] { LiveAppA }, null, title, LiveArabicTitle,
+            motionEnabled: false, resolveProgramIcons: false,
+            recheckChecks: _ => arabicGate.Task, canRecheck: _ => true) { ShowInTaskbar = false };
+        var arabicFrame = LiveMount(arabicLive, 1000, 900);
+        arabicLive.StartProgram(LiveAppA, 1, 1);
+        Pump();
+        var arabicReporter = new RemovalOperationReporter(LiveAppA);
+        arabicReporter.Updated += snapshot => arabicLive.Update(snapshot);
+        RunWarning(arabicLive, arabicReporter);
+        LiveRelayout(arabicLive, arabicFrame);
+        LiveOpenDetails(arabicLive, arabicFrame);
+        LiveRelayout(arabicLive, arabicFrame);
+        var arabicAction = LiveFind<Button>(arabicFrame, "OpLedgerNotChecked_Action");
+        Check(arabicAction != null && ButtonText(arabicAction) == "إعادة تشغيل الفحوص",
+            $"Arabic warning card localises the recheck action (text='{(arabicAction == null ? "" : ButtonText(arabicAction))}')");
+        LiveClick(arabicAction!);
+        Pump();
+        LiveRelayout(arabicLive, arabicFrame);
+        var arabicBusyAction = arabicLive.RecheckButton;
+        Check(arabicLive.IsRechecking && arabicBusyAction != null && !arabicBusyAction.IsEnabled &&
+              ButtonText(arabicBusyAction) == "جارٍ إعادة تشغيل الفحوص…",
+            $"Arabic busy state reads جارٍ إعادة تشغيل الفحوص… (text='{(arabicBusyAction == null ? "" : ButtonText(arabicBusyAction))}')");
+        arabicGate.SetResult(LiveCleanRecheck(LiveAppA));
+        WaitUntil(() => !arabicLive.IsRechecking);
+        arabicFrame.Child = null;
+
+        // 5. A warning that can be rechecked keeps the window open instead of auto-closing.
+        bool warningClosed = false;
+        var shown = new OperationLiveWindow(false, title, new[] { LiveAppA }, null, title, LiveArabicTitle,
+            motionEnabled: false, resolveProgramIcons: false,
+            autoCloseDelay: TimeSpan.FromMilliseconds(250),
+            recheckChecks: _ => Task.FromResult<OperationRecheckUpdate?>(LiveCleanRecheck(LiveAppA)),
+            canRecheck: _ => true)
+        {
+            Left = -4000, Top = -4000, Width = 600, Height = 460, ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        shown.Closed += (_, _) => warningClosed = true;
+        try
+        {
+            shown.Show();
+            Pump();
+            shown.StartProgram(LiveAppA, 1, 1);
+            Pump();
+            var shownReporter = new RemovalOperationReporter(LiveAppA);
+            shownReporter.Updated += snapshot => shown.Update(snapshot);
+            RunWarning(shown, shownReporter);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromMilliseconds(550))
+            {
+                Pump();
+                System.Threading.Thread.Sleep(15);
+            }
+            Check(!warningClosed && shown.IsVisible && shown.IsFinished && !shown.AutoClosePending &&
+                  !shown.AutoCloseCountdownVisible && shown.RecheckButton != null,
+                $"A finished window with a recheckable warning suppresses auto-close and keeps its Re-run checks button (closed={warningClosed}, pending={shown.AutoClosePending}, countdown={shown.AutoCloseCountdownVisible})");
+        }
+        finally
+        {
+            if (shown.IsVisible) shown.Close();
+        }
+        Pump();
     }
 
     // ───────────────────────── 6. Program metadata, store package ID, Arabic/BIDI ─────────────────────────

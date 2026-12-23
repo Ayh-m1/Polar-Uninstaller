@@ -56,7 +56,7 @@ internal static class Brand144Checks
         }
         string installer=File.ReadAllText(Path.Combine(project,"Installer-NSIS","PolarUninstaller.nsi"));
         Check(WindowsShellIconService.IconFileName=="PolarLogo-v144-crisp.ico"&&installer.Contains("File /oname=PolarLogo-v144-crisp.ico")&&installer.Contains("\"DisplayIcon\" \"$INSTDIR\\PolarLogo-v144-crisp.ico,0\""),"Installer and shortcut refresher agree on the enlarged icon identity");
-        Check(AppInfo.Version=="1.1.0"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==21&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==21,"Version and complete bilingual v1.1.0 notes embedded");
+        Check(AppInfo.Version=="1.1.3"&&ReleaseNotesService.LoadCurrent(false)?.Entries.Count==3&&ReleaseNotesService.LoadCurrent(true)?.Entries.Count==3,"Version and complete bilingual v1.1.3 notes embedded");
         Console.WriteLine($"{count} checks, {failures} failures; no real installation or pinned shortcuts changed.");
         return failures==0?0:1;
     }

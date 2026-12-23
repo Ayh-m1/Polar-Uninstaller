@@ -97,7 +97,7 @@ internal static class Keyboard145Checks
         }
         picker.SelectedItem=ThemeCatalog.DefaultTheme;Set(window,"arabic",true);Invoke(window,"Render",false,true);Layout(rootView,1200,750);
         Check(label.FlowDirection==FlowDirection.LeftToRight&&label.Text.StartsWith("v"+AppInfo.Version),"Arabic window never reorders version/publisher");
-        Check(AppInfo.Version=="1.1.0","Release version is v1.1.0");
+        Check(AppInfo.Version=="1.1.3","Release version is v1.1.3");
         Console.WriteLine($"{checks} checks, {failures} failures. Offscreen only; no deletion, installer, real application removal or welcome windows. Renders: {root}");return failures==0?0:1;
     }
 }

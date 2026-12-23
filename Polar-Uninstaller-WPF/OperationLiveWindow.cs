@@ -78,6 +78,9 @@ public sealed class OperationLiveWindow : Window
     private readonly bool resolveProgramIcons;
     private readonly Func<bool>? canCancel;
     private readonly Action? cancelRequested;
+    private readonly Func<string, Task<OperationRecheckUpdate?>>? recheckChecks;
+    private readonly Func<string, bool>? canRecheck;
+    private readonly HashSet<string> recheckingPrograms = new(StringComparer.OrdinalIgnoreCase);
     private bool finished;
     private string? activeProgram;
     private string finalSummaryEnglish = "";
@@ -97,6 +100,9 @@ public sealed class OperationLiveWindow : Window
     private int autoCloseRemaining;
     private FrameworkElement? autoCloseCountdownHost;
     private TextBlock? autoCloseCountdownText;
+    private readonly Window? placementOwner;
+    private readonly WindowPlacementSnapshot? ownerPlacement;
+    private readonly record struct WindowPlacementSnapshot(WindowState State, Rect Bounds);
 
     private readonly List<OperationProgramState> programs = new();
     private readonly Dictionary<string, ImageSource> resolvedIcons = new();
@@ -128,6 +134,7 @@ public sealed class OperationLiveWindow : Window
     private Button? closeButton;
     private Button? copyReportButton;
     private Button? cancelButton;
+    private Button? recheckButton;
 
     private readonly List<Button> programTabs = new();
     private readonly List<Border> stageBarSegments = new();
@@ -182,6 +189,11 @@ public sealed class OperationLiveWindow : Window
     public Button? CloseButton => closeButton;
     public Button? CopyReportButton => copyReportButton;
     public Button? CancelButton => cancelButton;
+    public Button? RecheckButton => recheckButton;
+    public bool IsRechecking => recheckingPrograms.Count > 0;
+    public bool CanRecheck(string programName) =>
+        recheckChecks != null && finished &&
+        (recheckingPrograms.Contains(programName) || (canRecheck?.Invoke(programName) ?? true));
     public bool CancelAvailable => cancelAvailable;
     public string CancelNoteText => cancelNote;
     public TimeSpan AutoCloseDelay => autoCloseDelay;
@@ -198,10 +210,14 @@ public sealed class OperationLiveWindow : Window
         string? englishTitle = null, string? arabicTitle = null,
         IReadOnlyList<InstalledProgram>? installedPrograms = null,
         Func<bool>? canCancel = null, Action? cancelRequested = null,
-        bool? motionEnabled = null, bool resolveProgramIcons = true, TimeSpan? autoCloseDelay = null)
+        bool? motionEnabled = null, bool resolveProgramIcons = true, TimeSpan? autoCloseDelay = null,
+        Func<string, Task<OperationRecheckUpdate?>>? recheckChecks = null,
+        Func<string, bool>? canRecheck = null)
     {
         this.arabic = arabic;
         this.autoCloseDelay = autoCloseDelay ?? DefaultAutoCloseDelay;
+        this.recheckChecks = recheckChecks;
+        this.canRecheck = canRecheck;
         this.englishTitle = englishTitle ?? (LooksLikeArabic(title) ? null : title);
         this.arabicTitle = arabicTitle ?? (LooksLikeArabic(title) ? title : null);
         if (string.IsNullOrWhiteSpace(this.englishTitle) && string.IsNullOrWhiteSpace(this.arabicTitle))
@@ -235,6 +251,8 @@ public sealed class OperationLiveWindow : Window
         WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
         if (owner != null)
         {
+            placementOwner = owner;
+            ownerPlacement = CaptureOwnerPlacement(owner);
             Owner = owner;
             // Cover the main window so the removal is the only thing on screen. It stays a normal window: move it, resize it.
             if (owner.WindowState == WindowState.Maximized) WindowState = WindowState.Maximized;
@@ -345,7 +363,7 @@ public sealed class OperationLiveWindow : Window
         };
         Closing += (_, e) =>
         {
-            if (!finished && activeProgram != null) e.Cancel = true;
+            if ((!finished && activeProgram != null) || recheckingPrograms.Count > 0) e.Cancel = true;
         };
         SizeChanged += (_, e) =>
         {
@@ -359,11 +377,110 @@ public sealed class OperationLiveWindow : Window
         {
             CancelAutoClose();
             CalmThemeBrushes.Changed -= OnThemeChanged;
+            RestoreOwnerPlacement();
         };
         PreviewMouseDown += (_, _) => CancelAutoClose();
         PreviewKeyDown += (_, _) => CancelAutoClose();
 
         RefreshView();
+    }
+
+    private static WindowPlacementSnapshot? CaptureOwnerPlacement(Window owner)
+    {
+        try
+        {
+            if (owner.Dispatcher.HasShutdownStarted || owner.Dispatcher.HasShutdownFinished) return null;
+            WindowState state = owner.WindowState;
+            // Capture the restored (normal) bounds for maximized/minimized
+            // windows as well, so closing the operation window can put the
+            // main window back exactly as it was, without resizing it.
+            Rect bounds = state == WindowState.Normal
+                ? new Rect(owner.Left, owner.Top, owner.Width, owner.Height)
+                : owner.RestoreBounds;
+            return new WindowPlacementSnapshot(state, bounds);
+        }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private void RestoreOwnerPlacement()
+    {
+        if (placementOwner is not { } owner || ownerPlacement is not { } snapshot) return;
+        ApplyOwnerPlacement(owner, snapshot);
+        try
+        {
+            if (owner.Dispatcher.HasShutdownStarted || owner.Dispatcher.HasShutdownFinished) return;
+            // WPF can apply a deferred activation/restore step after Closed;
+            // verify once more on the dispatcher so the main window keeps its
+            // exact pre-operation size and state.
+            owner.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => ApplyOwnerPlacement(owner, snapshot)));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private static void ApplyOwnerPlacement(Window owner, WindowPlacementSnapshot snapshot)
+    {
+        try
+        {
+            if (owner.Dispatcher.HasShutdownStarted || owner.Dispatcher.HasShutdownFinished) return;
+            if (PresentationSource.FromVisual(owner) == null) return;
+            Rect bounds = snapshot.Bounds;
+            bool usable = double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top) &&
+                double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height) &&
+                bounds.Width > 0 && bounds.Height > 0;
+            static bool Differs(Rect current, Rect wanted) =>
+                Math.Abs(current.Left - wanted.Left) > 0.5 || Math.Abs(current.Top - wanted.Top) > 0.5 ||
+                Math.Abs(current.Width - wanted.Width) > 0.5 || Math.Abs(current.Height - wanted.Height) > 0.5;
+            static void SetBounds(Window target, Rect wanted)
+            {
+                target.Left = wanted.Left;
+                target.Top = wanted.Top;
+                target.Width = wanted.Width;
+                target.Height = wanted.Height;
+            }
+            switch (snapshot.State)
+            {
+                case WindowState.Normal:
+                    if (owner.WindowState != WindowState.Normal) owner.WindowState = WindowState.Normal;
+                    if (usable && Differs(new Rect(owner.Left, owner.Top, owner.Width, owner.Height), bounds))
+                        SetBounds(owner, bounds);
+                    break;
+                case WindowState.Maximized:
+                    if (owner.WindowState == WindowState.Maximized)
+                    {
+                        if (usable && Differs(owner.RestoreBounds, bounds))
+                        {
+                            owner.WindowState = WindowState.Normal;
+                            SetBounds(owner, bounds);
+                            owner.WindowState = WindowState.Maximized;
+                        }
+                    }
+                    else if (owner.WindowState == WindowState.Normal)
+                    {
+                        if (usable && Differs(new Rect(owner.Left, owner.Top, owner.Width, owner.Height), bounds))
+                            SetBounds(owner, bounds);
+                        owner.WindowState = WindowState.Maximized;
+                    }
+                    else
+                    {
+                        owner.WindowState = WindowState.Normal;
+                        if (usable) SetBounds(owner, bounds);
+                        owner.WindowState = WindowState.Maximized;
+                    }
+                    break;
+                case WindowState.Minimized:
+                    if (owner.WindowState != WindowState.Minimized)
+                    {
+                        if (usable)
+                        {
+                            owner.WindowState = WindowState.Normal;
+                            SetBounds(owner, bounds);
+                        }
+                        owner.WindowState = WindowState.Minimized;
+                    }
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or InvalidCastException) { }
     }
 
     private static Dictionary<string, Geometry> BuildGeometries()
@@ -583,7 +700,12 @@ public sealed class OperationLiveWindow : Window
                 ApplyFinishedExpansion(i);
             }
             bool armedNow = false;
-            if (IsVisible && autoCloseDelay > TimeSpan.Zero && !autoClosePending)
+            bool hasRecheckableWarning = recheckChecks != null && programs.Any(program =>
+            {
+                var built = OperationViewBuilder.Build(program, 0, arabic);
+                return built.IsFinished && (built.Ledger.ShowNotCheckedCard || built.Status == OperationProgramStatus.Failed);
+            });
+            if (IsVisible && autoCloseDelay > TimeSpan.Zero && !autoClosePending && !hasRecheckableWarning)
             {
                 autoClosePending = true;
                 autoCloseDeadlineUtc = DateTime.UtcNow + autoCloseDelay;
@@ -593,6 +715,45 @@ public sealed class OperationLiveWindow : Window
             RefreshView();
             if (armedNow) StartAutoCloseTimer();
         });
+    }
+
+    private async Task RecheckAsync(string programName)
+    {
+        if (recheckChecks == null || !finished) return;
+        if (!recheckingPrograms.Add(programName)) return;
+        CancelAutoClose();
+        RefreshView();
+        OperationRecheckUpdate? update = null;
+        try { update = await recheckChecks(programName); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { update = null; }
+        RunOnUi(() =>
+        {
+            recheckingPrograms.Remove(programName);
+            if (update != null) ApplyRecheckCore(update);
+            RefreshView();
+        });
+    }
+
+    private void ApplyRecheckCore(OperationRecheckUpdate update)
+    {
+        int programIndex = ProgramIndexFor(update.ProgramName);
+        if (programIndex < 0 && programs.Count == 1) programIndex = 0;
+        if (programIndex < 0) return;
+        var state = programs[programIndex];
+        state.Snapshots.Clear();
+        state.Sequence.Clear();
+        foreach (var snapshot in update.Snapshots)
+        {
+            state.Snapshots[snapshot.Stage] = snapshot;
+            state.Sequence[snapshot.Stage] = ++updateSequence;
+        }
+        state.Started = true;
+        state.Outcome = update.Outcome;
+        state.Detail = update.Detail;
+        state.Result = update.Summary;
+        ClearExpansionFor(programIndex);
+        NormalizeProgram(state);
+        detailsOpen = null;
     }
 
     private void StartAutoCloseTimer()
@@ -894,6 +1055,7 @@ public sealed class OperationLiveWindow : Window
         closeButton = null;
         copyReportButton = null;
         cancelButton = null;
+        recheckButton = null;
         heroHeadline = new TextBlock();
         heroSummary = new TextBlock();
 
@@ -1403,6 +1565,29 @@ public sealed class OperationLiveWindow : Window
         subtitle.Margin = new Thickness(0, 4, 0, 0);
         section.Children.Add(subtitle);
 
+        // A finished program with a yellow or red warning gets one visible
+        // action directly inside that warning card to re-run the checks that
+        // did not finish. It is shown only when a real recheck handler exists
+        // for this program.
+        (string Text, Action OnClick, bool Enabled)? warningRecheckAction = null;
+        (string Text, Action OnClick, bool Enabled)? failedRecheckAction = null;
+        bool recheckInProgress = recheckingPrograms.Count > 0;
+        bool canOfferRecheck = finished && view.IsFinished && recheckChecks != null &&
+            (recheckInProgress || CanRecheck(view.Name));
+        if (canOfferRecheck)
+        {
+            bool busy = recheckingPrograms.Contains(view.Name);
+            string label = busy
+                ? L(arabic, "Re-running checks…", "جارٍ إعادة تشغيل الفحوص…")
+                : L(arabic, "Re-run checks", "إعادة تشغيل الفحوص");
+            var action = ((string Text, Action OnClick, bool Enabled)?)(label, () =>
+            {
+                if (!recheckingPrograms.Contains(view.Name)) _ = RecheckAsync(view.Name);
+            }, !recheckInProgress);
+            if (ledger.ShowNotCheckedCard) warningRecheckAction = action;
+            else if (view.Status == OperationProgramStatus.Failed) failedRecheckAction = action;
+        }
+
         var removed = BuildLedgerCard("OpLedgerRemoved", ledger.RemovedLabel, ledger.RemovedTone,
             ledger.Removed ? "check" : view.Status == OperationProgramStatus.Failed ? "x"
                 : view.Status is OperationProgramStatus.Running or OperationProgramStatus.Queued ? "pending" : "alert",
@@ -1411,7 +1596,7 @@ public sealed class OperationLiveWindow : Window
             {
                 (ledger.RemovedStat1Label, ledger.RemovedStat1Value),
                 (ledger.RemovedStat2Label, ledger.RemovedStat2Value)
-            }, null);
+            }, null, failedRecheckAction);
 
         var preserved = BuildLedgerCard("OpLedgerPreserved", ledger.PreservedLabel, OperationTone.Info, "shield",
             ledger.PreservedHeading, ledger.PreservedBody,
@@ -1425,7 +1610,8 @@ public sealed class OperationLiveWindow : Window
         Border? notChecked = ledger.ShowNotCheckedCard
             ? BuildLedgerCard("OpLedgerNotChecked", ledger.NotCheckedLabel, OperationTone.Warning, "alert",
                 ledger.NotCheckedHeading, ledger.NotCheckedBody,
-                new[] { (ledger.NotCheckedStatLabel, ledger.NotCheckedStatValue) }, ledger.NotCheckedItems)
+                new[] { (ledger.NotCheckedStatLabel, ledger.NotCheckedStatValue) }, ledger.NotCheckedItems,
+                warningRecheckAction)
             : null;
 
         var cards = new List<Border> { removed, preserved };
@@ -1547,7 +1733,8 @@ public sealed class OperationLiveWindow : Window
     }
 
     private Border BuildLedgerCard(string automationId, string label, OperationTone tone, string iconKind,
-        string heading, string body, IReadOnlyList<(string Label, string Value)> stats, IReadOnlyList<string>? bullets)
+        string heading, string body, IReadOnlyList<(string Label, string Value)> stats, IReadOnlyList<string>? bullets,
+        (string Text, Action OnClick, bool Enabled)? action = null)
     {
         Color toneColor = palette.Tone(tone);
         Color tint = palette.Tint(tone);
@@ -1609,6 +1796,21 @@ public sealed class OperationLiveWindow : Window
                 bulletStack.Children.Add(row);
             }
             contentStack.Children.Add(bulletStack);
+        }
+        if (action is { } recheckAction)
+        {
+            var actionLabel = DirectionTextBlock(recheckAction.Text, 14, FontWeights.SemiBold, palette.OnHighlight, 1.5);
+            var actionButton = MakeButton(actionLabel, automationId + "_Action", recheckAction.Text,
+                UiRadii.ButtonRadius, 42, new Thickness(18, 0, 18, 0),
+                palette.HighlightFill, palette.OnHighlight, palette.HighlightFill,
+                ReleaseNotesPalette.Mix(palette.HighlightFill, palette.OnHighlight, 0.12), palette.Highlight,
+                palette.Accent, recheckAction.OnClick, enabled: recheckAction.Enabled,
+                stretchContent: false, borderThickness: 1);
+            actionButton.HorizontalAlignment = HorizontalAlignment.Left;
+            actionButton.Margin = new Thickness(0, 14, 0, 0);
+            AutomationProperties.SetName(actionButton, recheckAction.Text);
+            recheckButton = actionButton;
+            contentStack.Children.Add(actionButton);
         }
         contentStack.Margin = new Thickness(0, 6, 0, 0);
         Grid.SetRow(contentStack, 2);

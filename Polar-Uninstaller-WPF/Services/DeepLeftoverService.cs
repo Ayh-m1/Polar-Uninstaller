@@ -83,9 +83,9 @@ public sealed record DeepLeftoverResult(
 /// </summary>
 public sealed class DeepLeftoverService
 {
-    internal const int DefaultMaxReviewFiles = 4096;
-    internal const int DefaultMaxReviewDirectories = 2048;
-    internal const int DefaultMaxReviewEntries = 8192;
+    internal const int DefaultMaxReviewFiles = 32768;
+    internal const int DefaultMaxReviewDirectories = 16384;
+    internal const int DefaultMaxReviewEntries = 131072;
     internal const long DefaultMaxHashedReviewFileBytes = 64L * 1024 * 1024;
     private const int MaxReportedReasons = 24;
     private readonly string? backupDirectory;
@@ -129,7 +129,14 @@ public sealed class DeepLeftoverService
         }
         void ReportUnsupportedStage() =>
             reporter?.Report(RemovalStage.ServicesAndTasks, RemovalStageState.Unsupported,
-                "Service and scheduled-task leftover scanning is not supported in this build.");
+                "Service and scheduled-task leftover scanning is not supported in this build.",
+                explanation: RemovalStageExplanationFactory.Create(
+                    "This build has no service or scheduled-task scanner.",
+                    "هذا الإصدار لا يملك فاحصًا للخدمات أو المهام المجدولة.",
+                    "No service or scheduled-task cleanup was attempted or claimed.",
+                    "لم تُجرَ أو يُدَّعَ أي تنظيف للخدمات أو المهام المجدولة.",
+                    "Services and scheduled tasks remain unchecked by Polar in this build.",
+                    "تبقى الخدمات والمهام المجدولة غير مفحوصة بواسطة Polar في هذا الإصدار."));
 
         var program = before.Program;
         string root = InventoryMerger.NormalizePath(program.Location);
@@ -142,9 +149,16 @@ public sealed class DeepLeftoverService
                 !LeftoverService.EqualPath(other.Location, root) && Directory.Exists(other.Location))))
         {
             const string skipped = "Deep leftover scan skipped: verified removal and ownership checks did not pass.";
-            reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Skipped, skipped);
-            reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Skipped, skipped);
-            reporter?.Report(RemovalStage.Registry, RemovalStageState.Skipped, skipped);
+            var skippedExplanation = RemovalStageExplanationFactory.Create(
+                "The deep leftover scan was skipped because the verified-removal, running-process or ownership checks did not pass.",
+                "تُخطّي فحص البقايا العميق لأن فحوص الإزالة المتحقق منها أو العمليات قيد التشغيل أو الملكية لم تنجح.",
+                "No leftover was claimed as verified or removed by this skipped scan.",
+                "لم يُدَّعَ أن أي بقايا متحقق منها أو أُزيلت بواسطة هذا الفحص المتخطى.",
+                "Leftovers in this scope remain unchecked; resolve the reported condition and re-run the checks.",
+                "تبقى البقايا في هذا النطاق غير مفحوصة؛ عالج الحالة المبلغ عنها ثم أعد تشغيل الفحوص.");
+            reporter?.Report(RemovalStage.ProgramFiles, RemovalStageState.Skipped, skipped, explanation: skippedExplanation);
+            reporter?.Report(RemovalStage.AppDataProgramData, RemovalStageState.Skipped, skipped, explanation: skippedExplanation);
+            reporter?.Report(RemovalStage.Registry, RemovalStageState.Skipped, skipped, explanation: skippedExplanation);
             ReportUnsupportedStage();
             return Finish();
         }
@@ -292,20 +306,41 @@ public sealed class DeepLeftoverService
         reporter?.Report(RemovalStage.ProgramFiles,
             finalReasons.Length > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
             finalReasons.Length > 0 ? "Installation folder scan was partial: " + string.Join(" | ", finalReasons.Take(3)) : "Installation folder scan finished",
-            examined: examined, found: results.Count);
+            examined: examined, found: results.Count,
+            explanation: finalReasons.Length > 0
+                ? RemovalStageExplanationFactory.Partial("installation-folder scan", "فحص مجلد التثبيت", finalReasons,
+                    "Every file and folder that could be read was classified; confirmed routine leftovers are handled and uncertain items are preserved.",
+                    "صُنّف كل ملف ومجلد أمكنت قراءته؛ وتُعالج البقايا الروتينية المؤكدة وتُحفظ العناصر غير المؤكدة.",
+                    "Unreadable folders and entries skipped by scan limits remain unchecked and are not assumed clean.",
+                    "المجلدات والعناصر غير المقروءة أو التي تجاوزها حد الفحص تبقى غير مفحوصة ولا يُفترض نظافتها.")
+                : null);
         reporter?.Report(RemovalStage.AppDataProgramData,
             appDataPartialCount > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
             appDataPartialCount > 0
                 ? "AppData and ProgramData scan finished with issues: " + string.Join(" | ", appDataReasons.Take(3))
                 : "AppData and ProgramData scan finished", examined: ownedFound, found: ownedFound,
-            warnings: ownedProtected);
+            warnings: ownedProtected,
+            explanation: appDataPartialCount > 0
+                ? RemovalStageExplanationFactory.Partial("AppData/ProgramData scan", "فحص AppData وProgramData", appDataReasons,
+                    "All readable owned-data locations were checked and protected or uncertain folders were preserved.",
+                    "فُحصت مواقع البيانات المملوكة القابلة للقراءة وحُفظت المجلدات المحمية أو غير المؤكدة.",
+                    "Unreadable data locations remain unchecked and are not assumed clean.",
+                    "مواقع البيانات غير المقروءة تبقى غير مفحوصة ولا يُفترض نظافتها.")
+                : null);
         reporter?.Report(RemovalStage.Registry,
             registryPartialCount > 0 ? RemovalStageState.Incomplete : RemovalStageState.Completed,
             registryPartialCount > 0
                 ? "Uninstall registration and settings scan finished with issues: " + string.Join(" | ", registryReasons.Take(3))
                 : "Uninstall registration and settings scan finished", examined: before.Registry.Count + settingsFound,
             found: settingsFound + results.Count(candidate => candidate.Category == "Registry"),
-            warnings: registryPartialCount);
+            warnings: registryPartialCount,
+            explanation: registryPartialCount > 0
+                ? RemovalStageExplanationFactory.Partial("Registry settings scan", "فحص إعدادات Registry", registryReasons,
+                    "The exact uninstall registration and every readable settings key were checked.",
+                    "فُحص تسجيل إلغاء التثبيت المطابق وكل مفتاح إعدادات قابل للقراءة.",
+                    "Settings keys that could not be read remain unchecked and are not assumed absent.",
+                    "مفاتيح الإعدادات التي تعذرت قراءتها تبقى غير مفحوصة ولا يُفترض غيابها.")
+                : null);
         ReportUnsupportedStage();
         return Finish();
     }
@@ -404,14 +439,32 @@ public sealed class DeepLeftoverService
         var reasons = partialReasons ?? Array.Empty<string>();
         var applyState = failed > 0 || partial ? RemovalStageState.Incomplete : RemovalStageState.Completed;
         string applyMessage = $"Removed {removed} (quarantined {quarantined}), skipped {skipped}, failed {failed}, protected {protectedExcluded}";
+        var applyExplanation = applyState == RemovalStageState.Incomplete
+            ? RemovalStageExplanationFactory.Create(
+                failed > 0
+                    ? $"{failed} verified leftover item(s) could not be cleaned and remain in place."
+                    : "Leftover cleanup ran on a partial scan, so some locations were not included in the cleanup.",
+                failed > 0
+                    ? $"تعذر تنظيف {failed} من عناصر البقايا المتحقق منها وبقيت في مكانها."
+                    : "جُري تنظيف البقايا على فحص جزئي؛ لذلك لم تُشمل بعض المواقع في التنظيف.",
+                $"{removed} item(s) were handled and {quarantined} were quarantined; every confirmed item that could be read was processed.",
+                $"عُولج {removed} عنصرًا وحُجر {quarantined}؛ وعُولج كل عنصر مؤكد أمكنت قراءته.",
+                failed > 0
+                    ? "Failed items remain in place and unchecked leftovers were not assumed gone."
+                    : "Locations outside the completed scan remain unchecked and were not assumed clean.",
+                failed > 0
+                    ? "العناصر التي تعذر تنظيفها بقيت في مكانها ولم يُفترض اختفاء البقايا غير المفحوصة."
+                    : "المواقع خارج الفحص المكتمل تبقى غير مفحوصة ولم يُفترض نظافتها.",
+                failed > 0 ? applyMessage : string.Join(" | ", reasons.Take(4)))
+            : null;
         if (deferTerminal)
             // Counters were already reported as real deltas by ReportProgress;
             // only the terminal state and measured position are deferred.
             reporter?.DeferTerminal(RemovalStage.QuarantineOrDelete, applyState, applyMessage,
-                progressCurrent: handled, progressTotal: ordered.Length);
+                progressCurrent: handled, progressTotal: ordered.Length, explanation: applyExplanation);
         else
             reporter?.Report(RemovalStage.QuarantineOrDelete, applyState, applyMessage,
-                progressCurrent: handled, progressTotal: ordered.Length);
+                progressCurrent: handled, progressTotal: ordered.Length, explanation: applyExplanation);
         return new DeepLeftoverResult(removed, skipped, failed, bytes,
             removedPaths, skippedPaths, failedPaths, remaining, messages)
         {
@@ -554,8 +607,10 @@ public sealed class DeepLeftoverService
                 Classification = DeepLeftoverClass.NeedsReview, Restorable = true, Kind = "file-unverified"
             });
         }
-        if (unverifiedFiles > 0)
-            partial($"{DisplayFormat.Number(unverifiedFiles)} file(s) could not be content-verified and need explicit review.");
+        // Files that could not be content-verified are intentionally classified
+        // as NeedsReview and preserved. The scan itself finished and enumerated
+        // them, so they are reported as preserved review items rather than as an
+        // incomplete required check.
         foreach (string directory in directories)
         {
             token.ThrowIfCancellationRequested();

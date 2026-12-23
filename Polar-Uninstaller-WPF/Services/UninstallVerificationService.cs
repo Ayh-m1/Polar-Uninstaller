@@ -35,9 +35,9 @@ public static class UninstallVerificationService
         {
             try
             {
-                directory=(File.GetAttributes(original.Location)&FileAttributes.Directory)!=0;
+                var fileExists = File.GetAttributes(original.Location);
+                directory=(fileExists&FileAttributes.Directory)!=0;
                 files=!directory||Directory.EnumerateFileSystemEntries(original.Location).Any();
-                incomplete=!directory;
             }
             catch(FileNotFoundException){ }catch(DirectoryNotFoundException){ }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { directory=true;files = true; incomplete = true; }

@@ -104,7 +104,7 @@ public partial class FileBrowserView
         if(visible==(Actions.Visibility==Visibility.Visible)&&Actions.IsHitTestVisible==visible)return;
         int revision=++actionRevision;Actions.IsHitTestVisible=visible;
         if(visible)Actions.Visibility=Visibility.Visible;
-        if(!SystemParameters.MenuAnimation){Actions.Visibility=visible?Visibility.Visible:Visibility.Collapsed;Actions.Opacity=1;return;}
+        if(!Motion.Enabled){Actions.Visibility=visible?Visibility.Visible:Visibility.Collapsed;Actions.Opacity=1;return;}
         var animation=new DoubleAnimation(visible?0:1,visible?1:0,TimeSpan.FromMilliseconds(90));
         animation.Completed+=(_,_)=>{if(revision==actionRevision&&!visible)Actions.Visibility=Visibility.Collapsed;};
         Actions.BeginAnimation(OpacityProperty,animation);

@@ -40,14 +40,14 @@ internal static partial class Parts146Checks
     {
         var english = ReleaseNotesService.LoadCurrent(false);
         var arabic = ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version == "1.1.0" && english?.Version == "1.1.0" && arabic?.Version == "1.1.0" &&
-              english?.Entries.Count == 21 && arabic?.Entries.Count == 21,
-            "Version is v1.1.0 and both bilingual release-note entries are embedded");
+        Check(AppInfo.Version == "1.1.3" && english?.Version == "1.1.3" && arabic?.Version == "1.1.3" &&
+              english?.Entries.Count == 3 && arabic?.Entries.Count == 3,
+            "Version is v1.1.3 and both bilingual release-note entries are embedded");
         Check(english != null && arabic != null &&
               english.Entries.All(entry => !entry.Any(character => character >= '\u0600' && character <= '\u06FF')) &&
               arabic.Entries.All(entry => entry.Any(character => character >= '\u0600' && character <= '\u06FF')) &&
-              english.Entries.Any(entry => entry.Contains("remembers its size, position and maximized state", StringComparison.Ordinal)) &&
-              arabic.Entries.Any(entry => entry.Contains("تتذكر النافذة الرئيسية حجمها وموضعها وحالة التكبير", StringComparison.Ordinal)),
+              english.Entries.Any(entry => entry.Contains("Re-run checks in Deep Uninstaller now actually resolves unfinished steps", StringComparison.Ordinal)) &&
+              arabic.Entries.Any(entry => entry.Contains("إعادة تشغيل الفحوص", StringComparison.Ordinal)),
             "English notes stay English and Arabic notes are fully localized");
     }
 

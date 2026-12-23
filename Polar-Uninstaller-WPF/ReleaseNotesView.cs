@@ -937,7 +937,7 @@ public sealed class ReleaseNotesView : UserControl
         {
             hovered = on;
             card.BorderBrush = B(hovered ? palette.BorderStrong : palette.Border);
-            bool motion = SystemParameters.ClientAreaAnimation && !SystemParameters.IsRemoteSession;
+            bool motion = Motion.Enabled;
             if (!motion)
             {
                 translate.BeginAnimation(TranslateTransform.YProperty, null);
@@ -1122,7 +1122,7 @@ public sealed class ReleaseNotesView : UserControl
         earlierHost.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetItemStatus(showAllButton, expanded ? "expanded" : "collapsed");
         if (chevronRotation is null) return;
-        bool motion = SystemParameters.ClientAreaAnimation && !SystemParameters.IsRemoteSession;
+        bool motion = Motion.Enabled;
         double target = expanded ? 180 : 0;
         if (!motion)
         {

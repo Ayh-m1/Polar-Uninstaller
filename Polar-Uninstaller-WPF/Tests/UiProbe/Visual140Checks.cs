@@ -59,8 +59,8 @@ internal static class Visual140Checks
         Check(list.Foreground==app.Resources["HomeTextBrush"],"Duplicate list resolves the explicit theme foreground");
         Check(System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(list),"Unified list keeps WPF virtualization");
         var notes=ReleaseNotesService.LoadCurrent(false);var arabicNotes=ReleaseNotesService.LoadCurrent(true);
-        Check(AppInfo.Version=="1.1.0"&&notes?.Entries.Count==21&&arabicNotes?.Entries.Count==21,"Embedded version and bilingual release notes are 1.1.0");
-        Check(notes!=null&&notes.Changes.Count==21&&notes.ImprovementCount==19&&notes.FixCount==2&&notes.Changes[0].IsImprovement,"What's New shows all 21 categorized changes");
+        Check(AppInfo.Version=="1.1.3"&&notes?.Entries.Count==3&&arabicNotes?.Entries.Count==3,"Embedded version and bilingual release notes are 1.1.3");
+        Check(notes!=null&&notes.Changes.Count==3&&notes.ImprovementCount==0&&notes.FixCount==3&&notes.Changes[0].IsFix,"What's New shows all 3 categorized changes as fixes");
         string fixture=Path.Combine(root,"Build","Validation","Visual140-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(fixture);
         try

@@ -6,13 +6,14 @@ using System.Windows.Threading;
 
 namespace PolarUninstallerWpf;
 
-/// <summary>Short one-shot entrances. Nothing here loops, and everything is skipped when
-/// Windows animations are off or the session is remote.</summary>
+/// <summary>Short one-shot entrances. Nothing here loops. The app's own Effects switch
+/// is the only gate: Windows animation and Remote Desktop flags no longer disable
+/// effects that the app reports as on.</summary>
 public static class Motion
 {
-    /// <summary>The user's own switch, on top of the Windows setting.</summary>
+    /// <summary>The user's own switch.</summary>
     public static bool Allowed { get; set; } = true;
-    public static bool Enabled => Allowed && SystemParameters.ClientAreaAnimation && !SystemParameters.IsRemoteSession;
+    public static bool Enabled => Allowed;
     private static readonly IEasingFunction Ease = CreateEase();
     private static IEasingFunction CreateEase() { var ease = new CubicEase { EasingMode = EasingMode.EaseOut }; ease.Freeze(); return ease; }
 

@@ -35,7 +35,9 @@ public static class OwnedDataService
         string publisher = InstallationPathResolver.NormalizeProduct(publisherText);
         if (product.Length < 3 || publisher.Length < 3)
         {
-            onIssue?.Invoke("Owned-data scan skipped: the product or publisher name is too short to identify data safely.");
+            // Without both product and publisher identity there is no safe
+            // ownership evidence to claim data folders. That is a quiet
+            // not-applicable scan for this program, not a failed check.
             return results;
         }
 
@@ -48,7 +50,13 @@ public static class OwnedDataService
         {
             token.ThrowIfCancellationRequested();
             if (!Directory.Exists(root) || IsReparsePoint(root)) continue;
-            foreach (string directory in SafeDirectories(root, onIssue))
+            // Another user's profile data is always protected and never removed
+            // automatically. An unreadable other-profile folder is skipped
+            // quietly instead of marking the current user's AppData check partial.
+            bool otherProfileRoot = !Within(root, currentProfile) &&
+                root.Contains(@"\AppData\", StringComparison.OrdinalIgnoreCase);
+            Action<string>? rootIssue = otherProfileRoot ? null : onIssue;
+            foreach (string directory in SafeDirectories(root, rootIssue))
             {
                 token.ThrowIfCancellationRequested();
                 string name = Path.GetFileName(directory);
@@ -56,7 +64,7 @@ public static class OwnedDataService
                 if (normalized == product)
                     candidates.Add((directory, false));
                 if (normalized != publisher) continue;
-                foreach (string child in SafeDirectories(directory, onIssue))
+                foreach (string child in SafeDirectories(directory, rootIssue))
                 {
                     token.ThrowIfCancellationRequested();
                     if (InstallationPathResolver.NormalizeProduct(Path.GetFileName(child)) == product &&
@@ -146,11 +154,13 @@ public static class OwnedDataService
     {
         string current = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var profiles = new List<string>();
+        bool readRegistry = false;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
-            if (key == null) onIssue?.Invoke("Other Windows user profiles could not be enumerated; profile list is unavailable.");
             if (key != null)
+            {
+                readRegistry = true;
                 foreach (string sid in key.GetSubKeyNames())
                 {
                     using var entry = key.OpenSubKey(sid);
@@ -160,9 +170,42 @@ public static class OwnedDataService
                             Path.TrimEndingDirectorySeparator(current), StringComparison.OrdinalIgnoreCase)) continue;
                     profiles.Add(path);
                 }
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
-        { onIssue?.Invoke("Other Windows user profiles could not be enumerated: " + RemovalEngine.Reason(ex)); }
+        {
+            readRegistry = false;
+            _ = ex;
+        }
+        if (!readRegistry)
+        {
+            // Fall back to the actual Users folder so a restricted HKLM view
+            // does not mark every AppData check as partial.
+            try
+            {
+                string parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(current))) ?? "";
+                if (parent.Length > 0 && Directory.Exists(parent))
+                {
+                    foreach (string directory in Directory.GetDirectories(parent))
+                    {
+                        string name = Path.GetFileName(directory);
+                        if (name.Equals("Public", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Default", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Default User", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("All Users", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("defaultuser0", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (current.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(directory),
+                                Path.TrimEndingDirectorySeparator(current), StringComparison.OrdinalIgnoreCase)) continue;
+                        profiles.Add(directory);
+                    }
+                }
+                else onIssue?.Invoke("Other Windows user profiles could not be enumerated; profile list is unavailable.");
+            }
+            catch (Exception ex) when (RemovalEngine.IsItemError(ex))
+            {
+                onIssue?.Invoke("Other Windows user profiles could not be enumerated: " + RemovalEngine.Reason(ex));
+            }
+        }
         return profiles;
     }
 

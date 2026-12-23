@@ -83,7 +83,7 @@ public static class CalmHover
         private void WindowChange(object? s,EventArgs e)=>Update();
         private void Parameters(object? s,PropertyChangedEventArgs e)=>Update();
         private void ThemeChanged()=>Update();
-        private void Update()=>Render(button.IsMouseOver,pressed,button.IsKeyboardFocusWithin,window==null||window.IsActive&&window.WindowState!=WindowState.Minimized,(!SystemParameters.ClientAreaAnimation||SystemParameters.IsRemoteSession));
+        private void Update()=>Render(button.IsMouseOver,pressed,button.IsKeyboardFocusWithin,window==null||window.IsActive&&window.WindowState!=WindowState.Minimized,!Motion.Enabled);
         private static void Animate(Animatable? target,DependencyProperty property,double value,double seconds,bool instant)
         {
             if(target==null)return;

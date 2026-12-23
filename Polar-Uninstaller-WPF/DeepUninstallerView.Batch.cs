@@ -94,7 +94,8 @@ public partial class DeepUninstallerView
                 englishTitle:"Removal operation — "+programName,
                 arabicTitle:"عملية الإزالة — "+programName,
                 installedPrograms:liveInfo==null?null:new[]{liveInfo},
-                canCancel:CanCancelLiveOperation,cancelRequested:RequestCancelLiveOperation);
+                canCancel:CanCancelLiveOperation,cancelRequested:RequestCancelLiveOperation,
+                recheckChecks:RecheckProgramChecksAsync,canRecheck:CanRecheckProgram);
             liveWindow=window;stageSink=snapshot=>window.Update(snapshot);
             window.Show();
         }
@@ -118,7 +119,14 @@ public partial class DeepUninstallerView
         string? liveDetail=detail;
         if(string.IsNullOrEmpty(liveDetail)&&(removalCancelObserved||batchCancellation?.IsCancellationRequested==true))
             liveDetail=arabic?"أُلغيت العملية بناءً على طلب المستخدم.":"Operation cancelled at the user's request.";
-        window.FinishProgram(card.Name,outcome,liveDetail,summary);
+        if(window!=null)window.FinishProgram(card.Name,outcome,liveDetail,summary);
+        // Retain the real context so the user can ask the live window to
+        // re-run checks that ended incomplete without redoing the removal.
+        var baseline=activeReporter?.Snapshots()??Array.Empty<RemovalStageSnapshot>();
+        if(outcome!=BatchItemOutcome.Skipped&&baseline.Count>0)
+            recheckContexts[card.Name]=new RemovalRecheckContext(card.Program,lastRemovalSnapshot,lastRouteStore,
+                baseline,outcome,liveDetail,lastRemovalVerified,lastLeftoverResult,lastUninstallReport,
+                lastVerificationDetail,lastVerificationDetailEnglish,lastVerificationDetailArabic,lastQuarantinedItems);
         removalCancelObserved=false;
     }
 
@@ -150,7 +158,14 @@ public partial class DeepUninstallerView
                      or RemovalStageState.Failed or RemovalStageState.Unsupported
                      or RemovalStageState.Partial or RemovalStageState.NotCompleted))
             AddIncomplete(snapshot.Message);
-        if(report?.Outcome is UninstallOutcome.VerificationIncomplete or UninstallOutcome.UninstallFailed)
+        // A report-level incomplete/failed outcome only adds its own detail
+        // when no stage snapshot already explains what did not finish; the
+        // stage explanations are specific and must not be duplicated by a
+        // generic report label.
+        bool anyStageIncomplete=snapshots.Any(snapshot=>snapshot.Stage!=RemovalStage.Completed&&
+            snapshot.State is RemovalStageState.Incomplete or RemovalStageState.Failed
+                or RemovalStageState.Partial or RemovalStageState.NotCompleted);
+        if(!anyStageIncomplete&&report?.Outcome is UninstallOutcome.VerificationIncomplete or UninstallOutcome.UninstallFailed)
             AddIncomplete(report.Detail);
         if(outcome is BatchItemOutcome.Manual or BatchItemOutcome.Failed)AddIncomplete(detail);
         bool verified=outcome==BatchItemOutcome.Succeeded&&
@@ -305,6 +320,7 @@ public partial class DeepUninstallerView
             }
 
             // 2) One live window reports real engine stage events per program.
+            foreach(var card in selected)recheckContexts.Remove(card.Name);
             if(owner!=null)
             {
                 try
@@ -315,7 +331,8 @@ public partial class DeepUninstallerView
                         englishTitle:"Polar Batch Deep Removal — live operation",
                         arabicTitle:"الإزالة العميقة الجماعية — التنفيذ المباشر",
                         installedPrograms:selected.Select(c=>c.Program).ToArray(),
-                        canCancel:CanCancelLiveOperation,cancelRequested:RequestCancelLiveOperation);
+                        canCancel:CanCancelLiveOperation,cancelRequested:RequestCancelLiveOperation,
+                        recheckChecks:RecheckProgramChecksAsync,canRecheck:CanRecheckProgram);
                     liveWindow=live;stageSink=snapshot=>live.Update(snapshot);
                     live.Show();
                 }
@@ -360,6 +377,7 @@ public partial class DeepUninstallerView
                 batchProgress=(index,total,current.Name,shared);
                 activeReporter=null;
                 lastLeftoverResult=null;lastStoreLeftoverScan=null;lastUninstallReport=null;lastQuarantinedItems=0;SetVerificationDetail(null,null);
+                lastRemovalSnapshot=null;lastRemovalVerified=false;lastRouteStore=false;
                 operationOutcome=BatchItemOutcome.Failed;
                 liveWindow?.StartProgram(current.Name,index,total);
                 SetStatus(_=>"");

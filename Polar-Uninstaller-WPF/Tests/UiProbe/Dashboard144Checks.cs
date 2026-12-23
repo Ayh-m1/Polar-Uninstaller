@@ -41,6 +41,30 @@ internal static class Dashboard144Checks
         var inventory=new ApplicationInventoryService(_=>{scans++;return Task.FromResult<IReadOnlyList<InstalledProgram>>(new[]{new InstalledProgram("Fixture One","Fixture","1",Path.Combine(root,"one")),new InstalledProgram("Fixture Two","Fixture","1",Path.Combine(root,"two"))});});
         var snapshot=inventory.RefreshAsync().GetAwaiter().GetResult();
         var log=new ActivityLogService(app.Dispatcher);
+        string resolvedRoot=Path.Combine(root,"resolved-history");
+        var resolvedHistory=new UninstallHistoryService(resolvedRoot);
+        string oldFolder=Directory.CreateDirectory(Path.Combine(root,"old-sized-folder")).FullName;
+        File.WriteAllBytes(Path.Combine(oldFolder,"old.bin"),new byte[2048]);
+        ApplicationSizeService.Invalidate(oldFolder);
+        string goneFolder=Path.Combine(root,"gone-unknown-folder");
+        UninstallHistoryCapture Legacy(string id,string name,string location,long? size)=>
+            new(id,name,"Fixture","Windows","",location,size,"");
+        Check(resolvedHistory.RecordAsync(Legacy("res-history-old","Old Sized Fixture",oldFolder,null)).GetAwaiter().GetResult()&&
+              resolvedHistory.RecordAsync(Legacy("res-history-unknown","Gone Unknown Fixture",goneFolder,null)).GetAwaiter().GetResult(),
+            "History accepts legacy rows saved without a size for the Dashboard resolution check");
+        var resolvedEntries=resolvedHistory.LoadWithResolvedSizesAsync(Array.Empty<InstalledProgram>(),default,Array.Empty<InstalledProgram>()).GetAwaiter().GetResult();
+        var applyHistory=typeof(DashboardView).GetMethod("ApplyHistory",BindingFlags.NonPublic|BindingFlags.Instance)!;
+        foreach(bool arabic in new[]{false,true})
+        {
+            var resolvedDashboard=new DashboardView(arabic,log,null,inventory,new SpaceFreedService(Path.Combine(root,"totals")),resolvedHistory,new ManualStorageService(Path.Combine(root,"resolved-manual")));
+            applyHistory.Invoke(resolvedDashboard,new object[]{resolvedEntries});
+            var rows=((ListBox)resolvedDashboard.FindName("RecentList")).Items.Cast<RecentUninstallRow>().ToArray();
+            var oldRow=rows.Single(row=>row.Name=="Old Sized Fixture");
+            var unknownRow=rows.Single(row=>row.Name=="Gone Unknown Fixture");
+            Check(oldRow.Size==DisplayFormat.Size(2048,arabic)&&oldRow.Size!=(arabic?"غير معروف":"Unknown")&&
+                  unknownRow.Size==(arabic?"غير معروف":"Unknown"),
+                $"Dashboard Recent Uninstalls shows the resolved real size for a legacy entry and keeps Unknown only for an unrecoverable size (arabic={arabic}, old='{oldRow.Size}', unknown='{unknownRow.Size}')");
+        }
         foreach(bool arabic in new[]{false,true})
         {
             var dashboard=new DashboardView(arabic,log,inventory:inventory,freedSpace:new SpaceFreedService(Path.Combine(root,"totals")));
