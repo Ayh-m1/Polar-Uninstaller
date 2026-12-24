@@ -1,6 +1,6 @@
 # Polar Uninstaller — Privacy Policy
 
-**Last updated:** December 5, 2026
+**Last updated:** December 24, 2026
 
 Polar Uninstaller ("the app") is developed by the Polar Uninstaller team ("we", "us"). This policy explains what information the app handles and how.
 
@@ -15,7 +15,7 @@ Polar Uninstaller ("the app") is developed by the Polar Uninstaller team ("we", 
 The app may store the following locally on your device:
 
 - Settings and preferences, such as theme, language, and selected cleaner categories.
-- Dashboard scan cache, scan results, and uninstall history.
+- Dashboard scan cache, scan results, and uninstall history, including the locally cached logos of removed programs.
 - A diagnostic activity log.
 
 This information stays on your device and is not uploaded automatically. You can reset cached scans, dashboard statistics, and uninstall history from **Dashboard > Clear Cache**, and you can delete local logs at any time.

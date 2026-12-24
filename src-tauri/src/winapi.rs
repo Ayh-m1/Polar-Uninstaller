@@ -1,0 +1,302 @@
+use std::ffi::c_void;
+use std::os::windows::ffi::OsStrExt;
+use std::ptr;
+
+use crate::util::from_wide;
+
+#[repr(C)]
+struct ShFileOpStructW {
+    hwnd: *mut c_void,
+    w_func: u32,
+    p_from: *const u16,
+    p_to: *const u16,
+    f_flags: u16,
+    f_any_operations_aborted: i32,
+    h_name_mappings: *mut c_void,
+    lpsz_progress_title: *const u16,
+}
+
+#[repr(C)]
+struct ShQueryRbInfo {
+    cb_size: u32,
+    i64_size: i64,
+    i64_num_items: i64,
+}
+
+#[repr(C)]
+struct MemoryStatusEx {
+    dw_length: u32,
+    dw_memory_load: u32,
+    ull_total_phys: u64,
+    ull_avail_phys: u64,
+    ull_total_page_file: u64,
+    ull_avail_page_file: u64,
+    ull_total_virtual: u64,
+    ull_avail_virtual: u64,
+    ull_avail_extended_virtual: u64,
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+struct PerformanceInformation {
+    cb: u32,
+    commit_total: usize,
+    commit_limit: usize,
+    commit_peak: usize,
+    physical_total: usize,
+    physical_available: usize,
+    system_cache: usize,
+    kernel_total: usize,
+    kernel_paged: usize,
+    kernel_nonpaged: usize,
+    page_size: usize,
+    handle_count: usize,
+    process_count: usize,
+    thread_count: usize,
+}
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHFileOperationW(lpfileop: *mut ShFileOpStructW) -> i32;
+    fn SHEmptyRecycleBinW(hwnd: *mut c_void, psz_root_path: *const u16, dw_flags: u32) -> i32;
+    fn SHQueryRecycleBinW(psz_root_path: *const u16, p_shquery_rb_info: *mut ShQueryRbInfo) -> i32;
+    fn ShellExecuteW(
+        hwnd: *mut c_void,
+        lp_operation: *const u16,
+        lp_file: *const u16,
+        lp_parameters: *const u16,
+        lp_directory: *const u16,
+        n_show_cmd: i32,
+    ) -> *mut c_void;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetLogicalDriveStringsW(n_buffer_length: u32, lp_buffer: *mut u16) -> u32;
+    fn GetDriveTypeW(lp_root_path_name: *const u16) -> u32;
+    fn GetDiskFreeSpaceExW(
+        lp_directory_name: *const u16,
+        lp_free_bytes_available_to_caller: *mut u64,
+        lp_total_number_of_bytes: *mut u64,
+        lp_total_number_of_free_bytes: *mut u64,
+    ) -> i32;
+    fn GetVolumeInformationW(
+        lp_root_path_name: *const u16,
+        lp_volume_name_buffer: *mut u16,
+        n_volume_name_size: u32,
+        lp_volume_serial_number: *mut u32,
+        lp_maximum_component_length: *mut u32,
+        lp_file_system_flags: *mut u32,
+        lp_file_system_name_buffer: *mut u16,
+        n_file_system_name_size: u32,
+    ) -> i32;
+    fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+    fn K32GetPerformanceInfo(p_performance_information: *mut PerformanceInformation, cb: u32) -> i32;
+    fn GetUserDefaultUILanguage() -> u16;
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn RtlAdjustPrivilege(privilege: u32, enable: u8, current_thread: u8, enabled: *mut u8) -> i32;
+    fn NtSetSystemInformation(info_class: u32, info: *mut c_void, len: u32) -> i32;
+}
+
+pub fn user_default_language() -> u16 {
+    unsafe { GetUserDefaultUILanguage() }
+}
+
+/// Moves paths to the Windows Recycle Bin. All paths are sent in one operation.
+pub fn recycle_paths(paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut list: Vec<u16> = Vec::new();
+    for p in paths {
+        list.extend(std::ffi::OsStr::new(p).encode_wide());
+        list.push(0);
+    }
+    list.push(0);
+    let mut op = ShFileOpStructW {
+        hwnd: ptr::null_mut(),
+        w_func: 3, // FO_DELETE
+        p_from: list.as_ptr(),
+        p_to: ptr::null(),
+        f_flags: 0x0040 | 0x0010 | 0x0004 | 0x0400, // ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+        f_any_operations_aborted: 0,
+        h_name_mappings: ptr::null_mut(),
+        lpsz_progress_title: ptr::null(),
+    };
+    let result = unsafe { SHFileOperationW(&mut op) };
+    if result != 0 {
+        return Err(format!("Windows shell operation failed (0x{:X}).", result));
+    }
+    if op.f_any_operations_aborted != 0 {
+        return Err("The operation was cancelled by Windows.".into());
+    }
+    Ok(())
+}
+
+pub fn query_recycle_bin() -> (u64, u64) {
+    let mut info = ShQueryRbInfo {
+        cb_size: std::mem::size_of::<ShQueryRbInfo>() as u32,
+        i64_size: 0,
+        i64_num_items: 0,
+    };
+    let hr = unsafe { SHQueryRecycleBinW(ptr::null(), &mut info) };
+    if hr < 0 {
+        return (0, 0);
+    }
+    (info.i64_size.max(0) as u64, info.i64_num_items.max(0) as u64)
+}
+
+pub fn empty_recycle_bin() -> Result<(), String> {
+    let hr = unsafe { SHEmptyRecycleBinW(ptr::null_mut(), ptr::null(), 0x0001 | 0x0002 | 0x0004) };
+    if hr < 0 {
+        return Err(format!("Windows could not empty the Recycle Bin (0x{:08X}).", hr as u32));
+    }
+    Ok(())
+}
+
+pub fn shell_open(path: &str, parameters: Option<&str>) -> Result<(), String> {
+    let file = crate::util::to_wide(path);
+    let params = parameters.map(crate::util::to_wide);
+    let verb = crate::util::to_wide("open");
+    let result = unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            params.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()),
+            ptr::null(),
+            1,
+        )
+    };
+    if (result as isize) > 32 {
+        Ok(())
+    } else {
+        Err(format!("Windows could not open the item (code {}).", result as isize))
+    }
+}
+
+pub fn list_drives_raw() -> Vec<(char, String, String, u64, u64, u32)> {
+    let mut out = Vec::new();
+    let mut buffer = [0u16; 512];
+    let len = unsafe { GetLogicalDriveStringsW(buffer.len() as u32, buffer.as_mut_ptr()) };
+    if len == 0 {
+        return out;
+    }
+    let mut root = String::new();
+    for &ch in buffer.iter().take(len as usize) {
+        if ch == 0 {
+            if !root.is_empty() {
+                let kind = unsafe { GetDriveTypeW(crate::util::to_wide(&root).as_ptr()) };
+                // 2 = removable, 3 = fixed; skip CD-ROM/network/ramdisk
+                if kind == 2 || kind == 3 {
+                    let mut free_to_caller: u64 = 0;
+                    let mut total: u64 = 0;
+                    let mut free: u64 = 0;
+                    let wide_root = crate::util::to_wide(&root);
+                    let ok = unsafe {
+                        GetDiskFreeSpaceExW(
+                            wide_root.as_ptr(),
+                            &mut free_to_caller,
+                            &mut total,
+                            &mut free,
+                        )
+                    };
+                    if ok != 0 && total > 0 {
+                        let mut label_buf = [0u16; 261];
+                        let mut fs_buf = [0u16; 64];
+                        let mut serial = 0u32;
+                        let mut max_comp = 0u32;
+                        let mut flags = 0u32;
+                        let has_label = unsafe {
+                            GetVolumeInformationW(
+                                wide_root.as_ptr(),
+                                label_buf.as_mut_ptr(),
+                                label_buf.len() as u32,
+                                &mut serial,
+                                &mut max_comp,
+                                &mut flags,
+                                fs_buf.as_mut_ptr(),
+                                fs_buf.len() as u32,
+                            )
+                        } != 0;
+                        let label = if has_label { from_wide(&label_buf) } else { String::new() };
+                        let letter = root.chars().next().unwrap_or('C');
+                        out.push((letter, root.clone(), label, total, free, kind));
+                    }
+                }
+                root.clear();
+            }
+        } else {
+            root.push(char::from_u32(ch as u32).unwrap_or('?'));
+        }
+    }
+    out
+}
+
+/// Returns (total physical, available physical, system cache estimate).
+pub fn memory_info() -> (u64, u64, u64) {
+    let mut mem = MemoryStatusEx {
+        dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        dw_memory_load: 0,
+        ull_total_phys: 0,
+        ull_avail_phys: 0,
+        ull_total_page_file: 0,
+        ull_avail_page_file: 0,
+        ull_total_virtual: 0,
+        ull_avail_virtual: 0,
+        ull_avail_extended_virtual: 0,
+    };
+    let ok = unsafe { GlobalMemoryStatusEx(&mut mem) };
+    if ok == 0 {
+        return (0, 0, 0);
+    }
+    let mut perf = PerformanceInformation {
+        cb: std::mem::size_of::<PerformanceInformation>() as u32,
+        commit_total: 0,
+        commit_limit: 0,
+        commit_peak: 0,
+        physical_total: 0,
+        physical_available: 0,
+        system_cache: 0,
+        kernel_total: 0,
+        kernel_paged: 0,
+        kernel_nonpaged: 0,
+        page_size: 0,
+        handle_count: 0,
+        process_count: 0,
+        thread_count: 0,
+    };
+    let mut cache = 0u64;
+    let ok2 = unsafe { K32GetPerformanceInfo(&mut perf, perf.cb) };
+    if ok2 != 0 {
+        cache = (perf.system_cache as u64).saturating_mul(perf.page_size as u64);
+    }
+    (mem.ull_total_phys, mem.ull_avail_phys, cache)
+}
+
+/// Purges the Windows standby memory list. Requires an elevated token.
+pub fn purge_standby() -> Result<(), String> {
+    let mut old: u8 = 0;
+    let status = unsafe { RtlAdjustPrivilege(9, 1, 0, &mut old) }; // SeProfileSingleProcessPrivilege
+    if status != 0 {
+        return Err("Clearing standby memory requires administrator privileges.".into());
+    }
+    let mut command: u32 = 4; // MemoryPurgeStandbyList
+    let status2 = unsafe {
+        NtSetSystemInformation(
+            80, // SystemMemoryListInformation
+            (&mut command as *mut u32).cast::<c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    if status2 != 0 {
+        return Err(format!(
+            "Windows refused to clear standby memory (status 0x{:08X}).",
+            status2 as u32
+        ));
+    }
+    Ok(())
+}

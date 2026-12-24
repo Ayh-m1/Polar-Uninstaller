@@ -14,14 +14,10 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-  DOTNET_NOLOGO: '1'
-
 jobs:
   build:
-    runs-on: windows-2022
-    timeout-minutes: 20
+    runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -31,48 +27,52 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          dotnet-version: '9.0.x'
+          node-version: '22'
+          cache: 'npm'
 
-      - name: Run CI regression checks
-        run: dotnet run --project Polar-Uninstaller-WPF/Tests/CiSmoke/CiSmoke.csproj -c Release
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Restore Windows publish dependencies
-        run: dotnet restore Polar-Uninstaller-WPF/PolarUninstallerWpf.csproj -r win-x64 -p:PublishProfile=WindowsSingleFile
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
 
-      - name: Build Release
-        run: dotnet build Polar-Uninstaller-WPF/PolarUninstallerWpf.csproj -c Release -r win-x64 --no-restore
+      - name: Install frontend dependencies
+        run: npm ci
 
-      - name: Publish single-file EXE
-        run: >
-          dotnet publish Polar-Uninstaller-WPF/PolarUninstallerWpf.csproj
-          -c Release -p:PublishProfile=WindowsSingleFile --no-restore
-          -o artifacts/SingleFile
-
-      - name: Build Setup
+      - name: Check release version
         run: |
-          $version = ([xml](Get-Content -Raw Polar-Uninstaller-WPF/Directory.Build.props)).Project.PropertyGroup.Version
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $confVersion = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $cargoVersion = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($version -ne $confVersion -or $version -ne $cargoVersion) {
+            throw "Version files differ: package.json=$version tauri.conf.json=$confVersion Cargo.toml=$cargoVersion"
+          }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw 'The release tag and the project version differ.'
           }
-          $directory = (Resolve-Path artifacts/SingleFile).Path
-          $app = Join-Path $directory 'PolarUninstaller.exe'
-          $setup = Join-Path $directory "PolarUninstaller-Setup-v$version.exe"
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
-          & $nsis /V2 "/DVERSION=$version" "/DOUTFILE=$setup" "/DAPPEXE=$app" Polar-Uninstaller-WPF/Installer-NSIS/PolarUninstaller.nsi
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) {
-            throw 'NSIS did not build the installer.'
-          }
 
-      - name: Verify published EXE and create checksums
-        run: ./scripts/Test-PublishedBuild.ps1 -BuildAssembly Polar-Uninstaller-WPF/bin/Release/net9.0-windows/win-x64/PolarUninstaller.dll -RequireSetup
+      - name: Build Tauri app and NSIS Setup
+        run: npm run tauri build -- --bundles nsis
+
+      - name: Prepare release files and checksums
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $out = New-Item -ItemType Directory -Force -Path artifacts/release
+          Copy-Item 'src-tauri/target/release/PolarUninstaller.exe' (Join-Path $out 'PolarUninstaller.exe')
+          Copy-Item "src-tauri/target/release/bundle/nsis/Polar Uninstaller_${version}_x64-setup.exe" (Join-Path $out "PolarUninstaller-Setup-v$version.exe")
+          Copy-Item 'LICENSE' (Join-Path $out 'LICENSE.txt')
+          Copy-Item 'PRIVACY.md' (Join-Path $out 'PRIVACY.md')
+          ./scripts/Test-PublishedBuild.ps1 -PublishDirectory $out.FullName -RequireSetup
 
       - name: Upload Windows release files
         uses: actions/upload-artifact@v6
         with:
           name: PolarUninstaller-windows-x64
-          path: artifacts/SingleFile/
+          path: artifacts/release/
           if-no-files-found: error
           retention-days: 14

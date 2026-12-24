@@ -1,0 +1,614 @@
+[
+  {
+    "version": "1.2.2",
+    "en": [
+      "Fixes: Recent Uninstalls now keeps the real logo for every program and game: logos are captured before removal and saved in a persistent icon cache, and missing logos on older history entries are recovered from Steam artwork, remaining shortcuts, or a matching downloaded installer instead of showing a question mark.",
+      "Improvements: Deep Uninstaller now also reads Epic Games launch executables as an icon source, and any old history entry whose original logo can no longer be found shows the initial letter of its name instead of a question mark."
+    ],
+    "ar": [
+      "إصلاحات: يحتفظ «آخر عمليات الإزالة» الآن بالشعار الحقيقي لكل برنامج ولعبة: تُحفظ الشعارات قبل الإزالة في ذاكرة أيقونات دائمة، وتُستعاد الشعارات المفقودة للسجلات القديمة من رسومات Steam أو الاختصارات المتبقية أو ملف التثبيت المطابق الموجود في التنزيلات بدل إظهار علامة استفهام.",
+      "تحسينات: تقرأ الإزالة العميقة الآن الملف التنفيذي لتصدير ألعاب Epic Games كمصدر للأيقونة، وأي سجل قديم لا يمكن العثور على شعاره الأصلي يعرض الحرف الأول من اسمه بدل علامة الاستفهام."
+    ]
+  },
+  {
+    "version": "1.2.1",
+    "en": [
+      "Fixes: Dashboard Recent Uninstalls now shows the real logo for Drunken Goddess Reflux and for every program or game removed from now on instead of a question mark, saving the logo before removal and restoring missing logos for older history entries automatically.",
+      "Improvements: Version 1.2.1 includes the OneDrive-redirected desktop shortcut cleanup fix and automatic migration from older WPF versions to the new Setup installer."
+    ],
+    "ar": [
+      "إصلاحات: تعرض «آخر عمليات الإزالة» في لوحة المعلومات الآن الشعار الحقيقي لـ Drunken Goddess Reflux ولكل برنامج أو لعبة تُزال من الآن بدل علامة الاستفهام، عبر حفظ الشعار قبل الإزالة واستعادة الشعارات المفقودة للسجلات القديمة تلقائيًا.",
+      "تحسينات: يتضمن الإصدار 1.2.1 إصلاح حذف اختصارات سطح المكتب المحوّل إلى OneDrive، والتحويل التلقائي من إصدارات WPF القديمة إلى مثبّت Setup الجديد."
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "en": [
+      "New Features: Polar Uninstaller now uses a modern native app shell with the same pages, tools, themes and effects, with faster startup and a much smaller download.",
+      "New Features: A new Setup installer installs Polar Uninstaller for all users in Program Files, adds Start menu and desktop shortcuts, and registers a single uninstall entry.",
+      "Improvements: Update Center in the previous WPF version can now detect and install this release directly, updating an existing installation without a manual download; on first launch the app automatically completes the switch to the new installer and removes leftover files and shortcuts from older versions.",
+      "Improvements: Downloads and updates are protected by SHA-256 verification, and the release is hardened with an optimized native build, obfuscated interface code and a locked-down web view.",
+      "Fixes: Dashboard Recent Uninstalls now keeps the real logo of removed games and programs by saving it before removal, including Steam games whose files are already gone.",
+      "Fixes: Deep Uninstaller now finds and removes leftover desktop and Start menu shortcuts even when the Desktop is redirected to OneDrive, so shortcuts such as Discord Canary no longer stay behind after cleanup."
+    ],
+    "ar": [
+      "جديد: يستخدم Polar Uninstaller الآن هيكل تطبيق حديثًا مع نفس الصفحات والأدوات والسمات والمؤثرات، مع بدء تشغيل أسرع وحجم تنزيل أصغر بكثير.",
+      "جديد: مثبّت Setup الجديد يثبّت Polar Uninstaller لجميع المستخدمين في مجلد Program Files، ويضيف اختصارات قائمة ابدأ وسطح المكتب، ويسجّل مدخل إزالة واحدًا.",
+      "تحسينات: يمكن الآن لمركز التحديث في نسخة WPF السابقة اكتشاف هذا الإصدار وتثبيته مباشرة، وتحديث التثبيت الموجود دون تنزيل يدوي؛ وعند أول تشغيل يكتمل التحويل تلقائيًا إلى المثبّت الجديد وتُحذف الملفات والاختصارات المتبقية من الإصدارات الأقدم.",
+      "تحسينات: التنزيلات والتحديثات محمية بالتحقق من SHA-256، والإصدار محصّن ببناء أصلي محسّن، وشيفرة واجهة مشوّشة، وعرض ويب مقيّد.",
+      "إصلاحات: تعرض «آخر عمليات الإزالة» في لوحة المعلومات الآن الشعار الحقيقي للألعاب والبرامج المحذوفة عبر حفظه قبل الإزالة، بما في ذلك ألعاب Steam التي حُذفت ملفاتها.",
+      "إصلاحات: يعثر الإزالة العميقة الآن على اختصارات سطح المكتب وقائمة ابدأ المتبقية ويحذفها حتى عندما يكون سطح المكتب محوّلًا إلى OneDrive، فلا تبقى اختصارات مثل Discord Canary بعد التنظيف."
+    ]
+  },
+  {
+    "version": "1.1.3",
+    "en": [
+      "Fixes: Closing the removal operation window manually now closes only that window and leaves the main window at the same size, position and state instead of shrinking or resizing it.",
+      "Fixes: Re-run checks in Deep Uninstaller now actually resolves unfinished steps: it closes processes blocking the program, retries a verified removal or Microsoft Store package removal when it is safe, and records the result. When a blocker needs you, the window explains exactly what to close or do and where to finish it, in English and Arabic.",
+      "Fixes: Dashboard Recent Uninstalls now resolves and shows a real detected size for removed programs and games even when the old history entry was saved without one, and only shows Unknown when the size truly cannot be recovered."
+    ],
+    "ar": [
+      "إصلاحات: إغلاق نافذة عملية الإزالة يدويًا يغلق تلك النافذة فقط ويُبقي النافذة الرئيسية بالحجم والموضع والحالة نفسها بدل تصغيرها أو تغيير حجمها.",
+      "إصلاحات: زر «إعادة تشغيل الفحوص» في الإزالة العميقة يعالج الآن الخطوات غير المكتملة فعلًا: يغلق العمليات التي تعيق البرنامج، ويعيد محاولة الإزالة المتحقق منها أو إزالة حزمة Microsoft Store عندما يكون ذلك آمنًا، ويسجل النتيجة. وعندما يحتاج الأمر إلى تدخلك تشرح النافذة بالعربية والإنجليزية ما يجب إغلاقه أو فعله بالضبط وأين تُكمل الإزالة.",
+      "إصلاحات: تعرض «آخر عمليات الإزالة» في لوحة المعلومات الآن حجمًا حقيقيًا مكتشفًا للبرامج والألعاب المُزالة حتى لو حُفظ سجلها القديم بلا حجم، ولا تُظهر «غير معروف» إلا عندما يتعذر استعادة الحجم فعلًا."
+    ]
+  },
+  {
+    "version": "1.1.2",
+    "en": [
+      "Fixes: The English title bar now keeps the same control order as the Arabic title bar instead of flipping it: update status, theme, language, then effects from left to right.",
+      "Fixes: Programs and games removed from Deep Uninstaller now keep their detected size in Dashboard Recent Uninstalls, using the size already measured for the card or measuring the folder before removal instead of showing Unknown.",
+      "Fixes: Effects and animations now run whenever the app's own Effects switch is on, even if Windows animations are turned off or the PC is connected through Remote Desktop, so the Effects button matches what the app actually does."
+    ],
+    "ar": [
+      "إصلاحات: يحافظ شريط العنوان الإنجليزي الآن على ترتيب عناصر شريط العنوان العربي نفسه بدل عكسه: حالة التحديث ثم المظهر ثم اللغة ثم المؤثرات من اليسار إلى اليمين.",
+      "إصلاحات: تحتفظ البرامج والألعاب المُزالة من الإزالة العميقة الآن بحجمها المكتشف في «آخر عمليات الإزالة» بلوحة المعلومات، باستخدام الحجم المقيس للبطاقة أو قياس المجلد قبل الإزالة بدل إظهار «غير معروف».",
+      "إصلاحات: تعمل المؤثرات والحركات الآن كلما كان مفتاح المؤثرات في البرنامج مفعّلًا، حتى لو كانت حركات Windows متوقفة أو كان الجهاز متصلًا عبر سطح المكتب البعيد، فيطابق زر المؤثرات ما يفعله البرنامج فعلًا."
+    ]
+  },
+  {
+    "version": "1.1.1",
+    "en": [
+      "Improvements: Removal checks in Deep Uninstaller now run to full completion instead of stopping at old time limits, so leftover files are checked and cleaned in one pass.",
+      "Improvements: When a removal finishes with a yellow or red warning, the warning card now has a Re-run checks button that retries the unfinished checks without removing the program again.",
+      "Fixes: Preserved personal data, apps that share a product name, and large files kept for review no longer count as incomplete checks or show the yellow \"Some required checks did not finish\" warning."
+    ],
+    "ar": [
+      "تحسينات: تعمل فحوص الإزالة في الإزالة العميقة الآن حتى الاكتمال الكامل بدل التوقف عند حدود الوقت القديمة، فتُفحص ملفات البقايا وتُنظَّف في جولة واحدة.",
+      "تحسينات: عندما تنتهي الإزالة بتحذير أصفر أو أحمر، تعرض بطاقة التحذير الآن زر «إعادة تشغيل الفحوص» لإعادة محاولة الفحوص غير المكتملة دون إزالة البرنامج مرة أخرى.",
+      "إصلاحات: لم تعد البيانات الشخصية المحفوظة والتطبيقات التي تشارك اسم المنتج والملفات الكبيرة المحفوظة للمراجعة تُحتسب كفحوص غير مكتملة أو تُظهر تحذير «فحوص مطلوبة لم تكتمل» الأصفر."
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "en": [
+      "New Features: Tabs along the top replace the sidebar, with a highlight that slides to the open page, and Ctrl+1 to Ctrl+6 switch pages.",
+      "New Features: Home shows the Windows drive as a ring that lights up with the space in use, and a drive list under the ring switches between drives.",
+      "New Features: Four new themes: Lamplight, Obsidian Gold (the new default), Oasis and Dawn Sand. A new theme opens from a growing circle.",
+      "New Features: An opening screen, drifting embers, a light that follows the pointer, a honeycomb background with the app logo, and a star button in the title bar that turns effects off.",
+      "New Features: Deep Uninstaller opens as program cards, with a card that grows when opened and the same removal buttons and checks as the row view.",
+      "New Features: A round chat button in the bottom corner for reports, support and Discord, and a notice that drops from the top once a minute.",
+      "Improvements: Quick Cleaner is one list with switches, Select All and Clear All buttons, and the size of the selection in a ring beside it.",
+      "Improvements: The removal window shows the app icon inside a ring that fills as the stages finish, and the report sits behind a Show details button that opens by itself on a warning or error.",
+      "Improvements: Pages, lists and buttons have short animations that stop when Windows animations are off, and the activity log is a slim collapsible bar at the bottom.",
+      "Improvements: New typefaces (IBM Plex Sans Arabic, and Panorama Naskh for Arabic titles), larger text and clearer headings across the app.",
+      "Improvements: The main window remembers its size, position and maximized state between sessions, and returns to the visible desktop if a saved monitor is gone.",
+      "Improvements: The Quarantine window shows the item count and total size and adds Open folder and Empty quarantine buttons.",
+      "Improvements: On its first launch the app follows the Windows display language, and later launches keep your chosen language.",
+      "Improvements: Home now has a labeled Effects button beside Show programs and Quick clean. It is gold when effects are on and outlined when off, and stays in sync with the title bar star.",
+      "Improvements: The Feedback window now has a Send button that sends your report directly from the app, and keeps your message in the box if sending fails.",
+      "Improvements: What's New now labels its general category Changes and shows its icon and label in red.",
+      "Improvements: The update status button is back in the title bar. It shows whether a newer compatible release is available and opens the update window when one is found.",
+      "Improvements: The theme you choose is always remembered when you reopen the app, the opening screen takes its colors from that theme, and a resized window keeps its new size.",
+      "Improvements: In Deep Uninstaller the view button shows a list icon while programs are cards, and switches to a square grid icon when programs are shown as rows.",
+      "Fixes: Improved contrast for the Crimson, Purple and Rose Noir themes.",
+      "Fixes: SHA256SUMS.txt lists only the published EXE and Setup files, and Steam uninstall edge cases found by the regression suite are fixed."
+    ],
+    "ar": [
+      "مزايا جديدة: تبويبات في الأعلى بدل الشريط الجانبي، مع مؤشر ينتقل إلى الصفحة المفتوحة، و Ctrl+1 إلى Ctrl+6 للتنقل بين الصفحات.",
+      "مزايا جديدة: تعرض الرئيسية قرص Windows كحلقة تضيء بحسب المساحة المستخدمة، وقائمة أقراص تحت الحلقة للتبديل بين الأقراص الثابتة.",
+      "مزايا جديدة: أربعة مظاهر جديدة: Lamplight و Obsidian Gold (الافتراضي الجديد) و Oasis و Dawn Sand. ويتفتح المظهر الجديد من دائرة تتسع.",
+      "مزايا جديدة: شاشة افتتاح، وشرارات تتصاعد، وضوء يتبع مؤشر الفأرة، وخلفية خلايا بشعار التطبيق، وزر نجمة في شريط العنوان يوقف المؤثرات.",
+      "مزايا جديدة: يفتح الإزالة العميقة على شكل بطاقات برامج، وبطاقة تكبر عند فتحها مع أزرار الإزالة والفحوص نفسها.",
+      "مزايا جديدة: زر محادثة دائري في الزاوية السفلية للبلاغات والدعم و Discord، وإشعار ينزل من الأعلى مرة كل دقيقة.",
+      "تحسينات: التنظيف السريع قائمة واحدة بمفاتيح تشغيل، مع زرّي تحديد الكل وإلغاء الكل، وحجم المحدد في حلقة بجانبه.",
+      "تحسينات: تعرض نافذة الإزالة أيقونة البرنامج داخل حلقة تمتلئ مع انتهاء المراحل، والتقرير خلف زر عرض التفاصيل الذي يفتح وحده عند وجود تحذير أو فشل.",
+      "تحسينات: للصفحات والقوائم والأزرار حركات قصيرة تتوقف عند إيقاف حركات Windows، وسجل النشاط شريط سفلي رفيع قابل للطي.",
+      "تحسينات: خطوط جديدة (IBM Plex Sans Arabic و Panorama Naskh للعناوين العربية)، ونص أكبر وعناوين أوضح في أنحاء البرنامج.",
+      "تحسينات: تتذكر النافذة الرئيسية حجمها وموضعها وحالة التكبير بين الجلسات، وتعود إلى سطح المكتب المرئي إذا اختفت الشاشة المحفوظة.",
+      "تحسينات: تعرض نافذة الحجر عدد العناصر والحجم الإجمالي، مع زرّي فتح المجلد وإفراغ الحجر.",
+      "تحسينات: عند التشغيل الأول يتبع البرنامج لغة عرض Windows، وتحتفظ التشغيلات التالية باللغة التي اخترتها.",
+      "تحسينات: تعرض الرئيسية الآن زرًّا موسومًا للمؤثرات بجانب عرض البرامج والتنظيف السريع، يكون ذهبيًّا عند تشغيل المؤثرات ومحدَّدًا بإطار عند إيقافها، ويبقى متزامنًا مع نجمة شريط العنوان.",
+      "تحسينات: تعرض نافذة الملاحظات الآن زر إرسال يرسل البلاغ مباشرة من البرنامج، ويحتفظ برسالتك في الخانة إذا فشل الإرسال.",
+      "تحسينات: تسمّي صفحة ما الجديد الآن فئة التغييرات «تغيير» وتعرض أيقونتها واسمها باللون الأحمر.",
+      "تحسينات: عاد زر حالة التحديث إلى شريط العنوان. يعرض ما إذا كان هناك إصدار متوافق أحدث، ويفتح نافذة التحديث عند العثور عليه.",
+      "تحسينات: يُتذكَّر المظهر الذي تختاره دائمًا عند إعادة فتح البرنامج، وتأخذ شاشة الافتتاح ألوانها من ذلك المظهر، وتحتفظ النافذة بحجمها الجديد بعد تغيير الحجم.",
+      "تحسينات: في الإزالة العميقة يعرض زر العرض أيقونة قائمة عندما تكون البرامج بطاقات، ويتحول إلى أيقونة شبكة مربعة عندما تُعرض البرامج كصفوف.",
+      "إصلاحات: تحسّن تباين مظاهر Crimson و Purple و Rose Noir.",
+      "إصلاحات: يعرض SHA256SUMS.txt ملفي EXE و Setup المنشورين فقط، وأُصلحت حالات حافة في إزالة Steam كشفتها اختبارات الانحدار."
+    ]
+  },
+  {
+    "version": "1.0.160",
+    "en": [
+      "Improvements: The Removal operation window now closes itself automatically 4 seconds after the removal finishes, with a visible 4 3 2 1 countdown beside Close, instead of staying open; clicking or pressing a key inside it cancels the countdown and keeps it open for review."
+    ],
+    "ar": [
+      "تحسينات: تُغلق نافذة عملية الإزالة تلقائيًا بعد 4 ثوانٍ من انتهاء الحذف بدل أن تبقى مفتوحة، مع عدّاد ظاهر 4 3 2 1 بجانب زر الإغلاق؛ ويؤدي النقر داخلها أو الضغط على أي مفتاح إلى إلغاء العدّاد وإبقائها مفتوحة للمراجعة."
+    ]
+  },
+  {
+    "version": "1.0.159",
+    "en": [
+      "Fixes: The Registry check now actually scans and finishes for every verified removal, including when another installed application shares the product name; unrelated keys are left alone instead of skipping the whole check.",
+      "Fixes: AppData/ProgramData and Program Files scan issues no longer mark the Registry check as incomplete; each stage now reports its own result separately.",
+      "New Features: Removed programs now show a clear green success result in the Removal operation window whenever removal is verified, even if some checks are not required for the route or not supported in this build.",
+      "Improvements: Not-required and unsupported checks no longer appear as warnings or as incomplete checks in the summary; they are listed quietly under Coverage in the details and do not change the result."
+    ],
+    "ar": [
+      "إصلاحات: فحص Registry الآن يُنفَّذ فعليًا ويكتمل لكل إزالة متحقق منها، بما في ذلك عند وجود تطبيق آخر مثبت يشارك اسم المنتج؛ وتُترك المفاتيح غير المرتبطة به دون مساس بدل تخطي الفحص كله.",
+      "إصلاحات: لم تعد مشكلات فحص AppData/ProgramData وملفات البرنامج تجعل فحص Registry يظهر غير مكتمل؛ فكل مرحلة تعرض نتيجتها الخاصة بشكل منفصل.",
+      "ميزات جديدة: تعرض البرامج المُزالة الآن نتيجة نجاح خضراء واضحة في نافذة عملية الإزالة كلما تم التحقق من الإزالة، حتى لو كانت بعض الفحوص غير مطلوبة لهذه الطريقة أو غير مدعومة في هذا الإصدار.",
+      "تحسينات: الفحوص غير المطلوبة وغير المدعومة لم تعد تظهر كتحذيرات أو كفحوص غير مكتملة في الملخص؛ بل تُعرض بهدوء ضمن قسم التغطية في التفاصيل ولا تغيّر النتيجة."
+    ]
+  },
+  {
+    "version": "1.0.158",
+    "en": [
+      "Fixes: All major launchers (Epic, Ubisoft, Rockstar, Battle.net, Riot, EA) now discover installed games from Windows ARP registry records using verified product identifiers, not just display names.",
+      "Fixes: Launcher route resolution now finds verified executable paths for every supported launcher including new install locations under LocalAppData and program files.",
+      "Fixes: Uninstall monitoring now checks per-launcher registration state (Ubisoft, Rockstar, Battle.net, GOG, Riot, EA) and refuses confirmation while any authoritative record remains.",
+      "Fixes: GOG game identity now validated from goggame-<id>.info metadata next to the game folder, with deduplication guards against duplicate registry entries.",
+      "Fixes: EA game discovery extended to support newer EA app layouts where InstallLocation may be absent but installerdata.xml identity exists next to the install folder.",
+      "New Features: Microsoft Store and Xbox games such as Roblox and osu! are now listed and removed through Windows package management; verified Store games use the Games action, and other Store apps use Deep Uninstall.",
+      "New Features: Store package removal re-validates the exact package identity, manifest and installation folder, refuses removal while the app is running, and confirms the package registration is gone before reporting success.",
+      "Improvements: Hidden framework, resource and helper packages and shared Xbox or Store components are excluded from the app list, and Store packages are never deleted by direct file deletion or leftover cleanup. Personal files and saves outside the package are preserved.",
+      "Fixes: The one-time important update notice is not shown after upgrading to v1.0.158.",
+      "Improvements: Multiple Microsoft Store packages that represent the same product, such as old and new Claude or Roblox packages, are shown as one entry and removed together.",
+      "Fixes: Removing a running Microsoft Store app no longer stops with a blocked message; Polar now closes the app automatically and continues removal.",
+      "New Features: Deep Uninstall now reports its work in a result-first window that shows what was removed, what was preserved and what was not checked, with a stage-by-stage timeline, expandable evidence, the original engine log for every check, and a Stop operation button whenever cancellation is supported.",
+      "Improvements: The release notes page has a refreshed layout with a clearer version header, rectangular filter tabs that show how many changes each category holds, and consistent cards for every kind of change.",
+      "Fixes: Switching the interface language now updates an open Removal operation window, including a finished report, status icons keep their correct orientation in Arabic, and the program card mirrors the English layout with a clear gap from the text."
+    ],
+    "ar": [
+      "اصلاحات: جميع launcher الرئيسية (Epic, Ubisoft, Rockstar, Battle.net, Riot, EA) تكتشف الآن الألعاب المثبتة من سجل Windows ARP باستخدام معرّفات المنتج الموثقة، لا مجرد أسماء العرض.",
+      "اصلاحات: الآنresolvePaths launcher لكل launcher مدعوم بما في ذلك المواقع الجديدة تحت LocalAppData وبرامج الملفات.",
+      "اصلاحات: تتحقق مراقبة الإزالة الآن من حالة التسجيل لكل لانشر (Ubisoft، Rockstar، Battle.net، GOG، Riot، EA) وترفض التأكيد بينما يظل أي سجل موثوق.",
+      "اصلاحات: الآن يتم التحقق من هوية لعبة GOG من ملف goggame-<id>.info metadata جنبًا إلى جنب مع مجلد اللعبة، مع وسائل حماية من الإدخالات المكررة في الريجستري.",
+      "اصلاحات: Extended اكتشاف ألعاب EA لدعمlayouts الجديد لتطبيق EA where InstallLocation قد يكون missing ولكن identity installerdata.xml موجود بجانب مجلد التثبيت.",
+      "ميزات جديدة: تظهر الآن ألعاب Microsoft Store وXbox مثل Roblox وosu! وتُزال عبر إدارة حزم Windows؛ تستخدم ألعاب Store المتحقق منها زر الألعاب، وتستخدم تطبيقات Store الأخرى الإزالة العميقة.",
+      "ميزات جديدة: تتحقق إزالة حزم Store مجددًا من هوية الحزمة الدقيقة وبيانها ومجلد تثبيتها، وترفض الإزالة أثناء تشغيل التطبيق، وتتأكد من زوال تسجيل الحزمة قبل إبلاغ النجاح.",
+      "تحسينات: تُستبعد حزم الأطر والموارد والمساعدات المخفية ومكوّنات Xbox وStore المشتركة من قائمة التطبيقات، ولا تُحذف حزم Store أبدًا بالحذف المباشر للملفات أو تنظيف البقايا. تُحفظ الملفات الشخصية وبيانات الحفظ خارج الحزمة.",
+      "اصلاحات: لا تظهر رسالة التحديث المهم لمرة واحدة بعد الترقية إلى الإصدار v1.0.158.",
+      "تحسينات: حزم Microsoft Store المتعددة التي تمثل المنتج نفسه، مثل حزم Claude أو Roblox القديمة والجديدة، تظهر كمدخل واحد وتُزال معًا.",
+      "اصلاحات: إزالة تطبيق Microsoft Store قيد التشغيل لم تعد تتوقف برسالة منع؛ يغلق Polar التطبيق تلقائيًا ثم يتابع الإزالة.",
+      "ميزات جديدة: تعرض الإزالة العميقة الآن عملها في نافذة معاد تصميمها تضع النتيجة أولًا، فتوضح ما أُزيل وما حُفظ وما لم يُفحص، مع خط زمني لكل مرحلة وأدلة قابلة للتوسيع وسجل المحرك الأصلي لكل فحص، وزر لإيقاف العملية عند دعم الإلغاء.",
+      "تحسينات: حصلت صفحة تحديثات البرنامج على تصميم محدث برأس إصدار أوضح، وتبويبات تصفية مستطيلة تعرض عدد التغييرات في كل فئة، وبطاقات متسقة لكل نوع من التغييرات.",
+      "إصلاحات: يؤدي تغيير لغة الواجهة الآن إلى تحديث نافذة عملية الإزالة المفتوحة، بما في ذلك التقرير المكتمل، وتحافظ أيقونات الحالة على اتجاهها الصحيح في العربية، وتأخذ بطاقة البرنامج الترتيب المعاكس المطابق للإنجليزية مع مسافة واضحة عن النص."
+    ]
+  },
+  {
+    "version": "1.0.157",
+    "en": {
+      "summary": "Smarter Epic Games detection, and a Deep Uninstall that never gets stuck.",
+      "highlights": [
+        "Epic Games v2 support",
+        "Cancellable Deep Uninstall",
+        "Non-blocking cleanup"
+      ],
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Epic Games v2 installs now detected",
+          "body": "Epic Games Launcher installations that use the newer EGL v2 log are now discovered as verified games. Polar checks the EGL v2 installation log and the Windows uninstall entry, and games that expose only the official Epic Games launcher URI receive the Games Uninstall action.",
+          "codeLabel": "Reads from",
+          "code": "%LOCALAPPDATA%\\com.epicgames.eglv2",
+          "chipsLabel": "Includes",
+          "chips": [
+            "Fall Guys",
+            "River City Girls 2",
+            "Rocket League"
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Uninstall monitoring checks EGL v2",
+          "body": "Uninstall monitoring now also checks the EGL v2 installation log, including incomplete updates, so removal is never reported as confirmed while Epic still records the game.",
+          "chipsLabel": "Covers",
+          "chips": [
+            "EGL v2 log",
+            "Incomplete updates"
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Deep Uninstall stays responsive",
+          "body": "Deep Uninstall stays responsive and can be cancelled during leftover cleanup. Very large leftover sets are now time-limited instead of leaving the window stuck, and the result explains what was skipped.",
+          "chipsLabel": "Now",
+          "chips": [
+            "Cancellable",
+            "Time-limited",
+            "Skips explained"
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Safer cleanup of broken entries",
+          "body": "A broken uninstall registration is cleaned without blocking the interface, and cleanup progress shows the current file.",
+          "chipsLabel": "Improved",
+          "chips": [
+            "Non-blocking",
+            "Live progress"
+          ]
+        }
+      ]
+    },
+    "ar": {
+      "summary": "اكتشاف أذكى لألعاب Epic Games، وإزالة عميقة لا تتعطل أبدًا.",
+      "highlights": [
+        "دعم Epic Games v2",
+        "إزالة عميقة قابلة للإلغاء",
+        "تنظيف غير معطِّل"
+      ],
+      "changes": [
+        {
+          "type": "fix",
+          "title": "تثبيتات Epic Games v2 تُكتشف الآن",
+          "body": "تُكتشف الآن تثبيتات Epic Games Launcher التي تستخدم سجل EGL v2 الأحدث كألعاب متحقق منها. يفحص Polar سجل تثبيت EGL v2 ومدخل إلغاء التثبيت في Windows، وتحصل الألعاب التي تعرض رابط لانشر Epic Games الرسمي فقط على إجراء إزالة الألعاب.",
+          "codeLabel": "يقرأ من",
+          "code": "%LOCALAPPDATA%\\com.epicgames.eglv2",
+          "chipsLabel": "يشمل",
+          "chips": [
+            "Fall Guys",
+            "River City Girls 2",
+            "Rocket League"
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "مراقبة الإزالة تتحقق من EGL v2",
+          "body": "تتحقق مراقبة الإزالة الآن أيضًا من سجل تثبيت EGL v2، بما في ذلك التحديثات غير المكتملة، حتى لا تُبلَّغ الإزالة كمؤكدة ما دام Epic يسجّل اللعبة.",
+          "chipsLabel": "يغطي",
+          "chips": [
+            "سجل EGL v2",
+            "التحديثات غير المكتملة"
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "الإزالة العميقة تبقى سريعة الاستجابة",
+          "body": "تبقى الإزالة العميقة سريعة الاستجابة ويمكن إلغاؤها أثناء تنظيف البقايا. مجموعات البقايا الكبيرة جدًا صارت محدودة بوقت بدل تعليق النافذة، وتوضح النتيجة ما تم تجاوزه.",
+          "chipsLabel": "الآن",
+          "chips": [
+            "قابلة للإلغاء",
+            "محدودة بوقت",
+            "توضيح المتجاوز"
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "تنظيف أكثر أمانًا للإدخالات المعطلة",
+          "body": "يُنظّف تسجيل إلغاء التثبيت المعطل دون إيقاف الواجهة، ويعرض تقدم التنظيف الملف الحالي.",
+          "chipsLabel": "محسّن",
+          "chips": [
+            "غير معطِّل",
+            "تقدم مباشر"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0.156",
+    "en": [
+      "New Features: After a verified uninstall, Polar automatically cleans verified leftovers without a review page: exact Windows uninstall registrations and verified settings keys are backed up before deletion, and verified application-owned data folders plus remaining files or empty folders inside the original installation folder are cleaned.",
+      "New Features: Personal settings and data are never selected or deleted automatically; only verified non-personal leftovers are cleaned, and a file is removed only after its size, timestamp, and content fingerprint are unchanged.",
+      "New Features: Deep Uninstall can clean a broken uninstall registration whose uninstaller and installation payload are missing; the exact registration is backed up and removed without deleting any file.",
+      "Improvements: Leftover scanning now covers other local user profiles and other users' loaded Registry hives when accessible, and matches uninstall registrations by their command path when InstallLocation is missing.",
+      "New Features: After upgrading, a one-time notice explains the v1.0.156 removal improvements; a fresh installation never sees it.",
+      "Improvements: Automatic cleanup after confirmed removal now removes exact Windows uninstall registrations even when preserved personal files keep the installation folder non-empty, while still refusing cleanup when an executable, a running process, or a moved matching installation is present.",
+      "Improvements: Owned data detection now includes LocalLow and publisher/product folder evidence, requires matching product and publisher executable metadata for plain folder-name matches, excludes shared or installation-overlapping folders, and deletes a reviewed file only after its size, timestamp, and content fingerprint are unchanged."
+    ],
+    "ar": [
+      "ميزات جديدة: بعد إلغاء تثبيت متحقق منه، ينظّف Polar البقايا المتحقق منها تلقائيًا دون صفحة مراجعة: تُنسخ تسجيلات إلغاء التثبيت الدقيقة في Windows ومفاتيح الإعدادات المتحقق منها احتياطيًا قبل الحذف، وتُنظّف مجلدات بيانات البرنامج المتحقق من ملكيتها والملفات أو المجلدات الفارغة المتبقية داخل مجلد التثبيت الأصلي.",
+      "ميزات جديدة: لا تُحدد الإعدادات والبيانات الشخصية ولا تُحذف تلقائيًا أبدًا؛ لا يُنظّف إلا ما تحقق أنه ليس شخصيًا، ولا يُحذف ملف إلا بعد التأكد من ثبات حجمه ووقت تعديله وبصمة محتواه.",
+      "ميزات جديدة: يمكن للإزالة العميقة تنظيف تسجيل إلغاء تثبيت معطل فُقد مزيله وملفات تثبيته؛ يُنسخ التسجيل المطابق احتياطيًا ويُزال دون حذف أي ملف.",
+      "تحسينات: يشمل فحص البقايا الآن ملفات المستخدمين المحليين الآخرين وخزائن الريجستري المحمّلة لهم عند إمكانية الوصول، ويطابق تسجيلات إلغاء التثبيت عبر مسار الأمر عند غياب InstallLocation.",
+      "ميزات جديدة: بعد التحديث تظهر رسالة مرة واحدة تشرح تحسينات الإزالة في v1.0.156؛ ولا تظهر مطلقًا عند التثبيت الجديد.",
+      "تحسينات: يزيل التنظيف التلقائي بعد تأكيد الإزالة تسجيلات إلغاء التثبيت الدقيقة في Windows حتى لو أبقَت ملفات شخصية محفوظة مجلد التثبيت غير فارغ، مع استمرار رفض التنظيف عند وجود ملف تنفيذي أو عملية قيد التشغيل أو تثبيت مطابق انتقل إلى مسار آخر.",
+      "تحسينات: يتعرف اكتشاف بيانات البرنامج الآن على مجلد LocalLow وأدلة مجلد publisher/product، ويتطلب تطابق بيانات المنتج والناشر للملفات التنفيذية عند الاعتماد على اسم المجلد وحده، ويستبعد المجلدات المشتركة أو المتداخلة مع التثبيت، ولا يُحذف ملف المراجعة إلا بعد التأكد من ثبات حجمه ووقت تعديله وبصمة محتواه."
+    ]
+  },
+  {
+    "version": "1.0.155",
+    "en": [
+      "New Features: Polar Uninstaller is now also available as an MSI package for managed and offline deployments.",
+      "New Features: Support & Donate opens a themed in-app window with a button to the support page and one-tap copy for each supporter name.",
+      "Fixes: After an in-app update, Apps & Features shows the current version for MSI installations."
+    ],
+    "ar": [
+      "ميزات جديدة: أصبح Polar Uninstaller متاحًا أيضًا كحزمة MSI للنشر المُدار والتثبيت دون اتصال.",
+      "ميزات جديدة: يفتح زر «الدعم والتبرع» نافذة داخلية بنفس ثيم البرنامج، مع زر لفتح صفحة الدعم وزر نسخ لكل اسم من أسماء الدعم.",
+      "إصلاحات: بعد التحديث من داخل التطبيق، تعرض «إضافة أو إزالة البرامج» الإصدار الحالي لتثبيتات MSI."
+    ]
+  },
+  {
+    "version": "1.0.154",
+    "en": [
+      "Fixes: Dashboard restores the last completed scan, including its folder, results, totals, and time, even after restarting. An interrupted scan leaves the previous completed result available.",
+      "New Features: Double-click folders, including AppData, Local, LocalLow, and Roaming, to browse and measure them in Polar. Protected items cannot be deleted or recycled in the File Browser. For one selected item, Open Folder opens it in Windows File Explorer and Open File selects the file there.",
+      "Improvements: The update alert matches the active theme's background and gradients and shows release notes only in the selected language.",
+      "Improvements: Folder size calculations use a bounded background queue, and large Dashboard scans are read and saved without building an extra copy of the entire cache in memory."
+    ],
+    "ar": [
+      "إصلاحات: تستعيد لوحة المعلومات آخر فحص مكتمل بمساره ونتائجه وإجمالياته ووقته حتى بعد إعادة التشغيل. وتبقى النتيجة السابقة متاحة عند انقطاع الفحص التالي.",
+      "إضافات جديدة: انقر مرتين لتصفّح المجلدات وحساب أحجامها داخل Polar، بما فيها AppData وLocal وLocalLow وRoaming. يمنع متصفح الملفات حذف العناصر المحمية أو نقلها إلى السلة. عند تحديد عنصر واحد، يفتح زر «افتح المجلد» المجلد في مستكشف Windows، ويعرض زر «افتح الملف» الملف محددًا هناك.",
+      "تحسينات: يطابق تنبيه التحديث لون خلفية المظهر المستخدم وتدرّجه، ويعرض ملاحظات الإصدار بلغة التطبيق فقط.",
+      "تحسينات: تُحسب أحجام المجلدات بعدد محدود من المهام في الخلفية، وتُقرأ نتائج الفحوص الكبيرة وتُحفظ دون إنشاء نسخة إضافية من ذاكرة التخزين المؤقت كاملةً."
+    ]
+  },
+  {
+    "version": "1.0.153",
+    "en": [
+      "Fixes: Deep Uninstaller finishes Steam removal when the installation record and game payload are gone and only recognized auxiliary files remain. Those files are preserved and the stale game entry is removed.",
+      "Fixes: If Steam removes the installation record but Polar cannot confirm that the game payload is gone, monitoring ends with a manual follow-up result. In a batch, the next selected game can proceed.",
+      "Improvements: Game removal skips the history-only folder size scan. Direct Epic removal avoids rereading large files when Windows can verify the same file remained protected from writes."
+    ],
+    "ar": [
+      "إصلاحات: تكتمل إزالة لعبة Steam عند زوال سجل التثبيت وملفات اللعبة الأساسية وبقى ملفات إضافية معروفة فقط. يحتفظ Polar بهذه الملفات ويزيل الإدخال القديم من القائمة.",
+      "إصلاحات: إذا أزال Steam سجل التثبيت وتعذر التحقق من زوال ملفات اللعبة، تنتهي المراقبة وتظهر الحاجة إلى مراجعة يدوية. وعند إزالة عدة ألعاب تنتقل الدفعة إلى اللعبة التالية.",
+      "تحسينات: تبدأ إزالة الألعاب دون انتظار فحص حجم المجلد المخصص للسجل. وتتجنب إزالة Epic المباشرة قراءة الملفات الكبيرة مرة أخرى عندما يستطيع Windows التأكد من بقاء الملف نفسه محميًا من الكتابة."
+    ]
+  },
+  {
+    "version": "1.0.152",
+    "en": [
+      "Fixes: Deep Uninstall checks both Windows Start Menu Programs folders and both desktops for verified leftover shortcuts, including MSI shortcuts matched by product code.",
+      "Fixes: Deep Uninstall verifies shortcut removal, clears empty application-specific Start Menu folders, and notifies Windows of both changes.",
+      "Improvements: Large game removals get more time across supported launchers and are checked more frequently after installation records or files go away. Epic file verification updates progress without flooding the interface.",
+      "New Features: Quick Cleanup finds broken shortcuts backed by verified uninstall history and lets you review them before removal.",
+      "New Features: Quick Cleanup measures standby RAM and can release it on request. RAM results are reported separately from disk space.",
+      "Improvements: The theme background extends behind the unified title bar, which places language, theme, and update controls beside the window controls."
+    ],
+    "ar": [
+      "إصلاحات: تفحص الإزالة العميقة مجلدات البرامج في قائمة ابدأ وسطح المكتب للمستخدم ولجميع المستخدمين. ويطابق Polar اختصارات MSI مع معرّف المنتج.",
+      "إصلاحات: تتحقق الإزالة العميقة من حذف الاختصارات، وتزيل مجلدات قائمة ابدأ الفارغة الخاصة بالبرنامج، وتخطر Windows بالتغييرين.",
+      "تحسينات: تحصل إزالة الألعاب الكبيرة على مهلة أطول في المشغّلات المدعومة، ويزداد معدّل التحقق بعد زوال سجل التثبيت أو الملفات. ويُعرض تقدّم فحص ملفات Epic دون إغراق الواجهة بالتحديثات.",
+      "إضافات جديدة: يعثر التنظيف السريع على الاختصارات المعطلة التي يثبت سجل الإزالة ارتباطها ببرنامج أُزيل، ويتيح مراجعتها قبل الحذف.",
+      "إضافات جديدة: يقيس التنظيف السريع ذاكرة الاستعداد ويحررها عند الطلب، ويعرض نتيجتها بشكل مستقل عن مساحة القرص.",
+      "تحسينات: تمتد خلفية المظهر خلف شريط العنوان الموحّد، الذي يجمع أزرار اللغة والمظهر والتحديث مع أزرار التحكم بالنافذة."
+    ]
+  },
+  {
+    "version": "1.0.151",
+    "en": [
+      "Improvements: Deep Uninstaller checks Steam game files about once a second after Steam clears the installation record. Large removals get more time and the status explains what is still pending.",
+      "Fixes: Polar waits for the tracked official uninstaller to finish, then checks for delayed changes to the registration and files. Final verification no longer repeats a full inventory scan.",
+      "Improvements: The version and Polar credit at the bottom of the sidebar are slightly larger."
+    ],
+    "ar": [
+      "تحسينات: تتحقق الإزالة العميقة من ملفات لعبة Steam كل ثانية تقريبًا بعد زوال سجل التثبيت. تحصل الألعاب الكبيرة على وقت أطول، وتوضح الحالة ما لا يزال قيد الإزالة.",
+      "إصلاحات: ينتظر Polar انتهاء مزيل التثبيت الرسمي الذي يتتبّع، ثم يتحقق من التغييرات المتأخرة في سجل التثبيت والملفات. يجري التحقق النهائي دون إعادة فحص قائمة المثبّتات كاملة.",
+      "تحسينات: أصبح عرض الإصدار واسم Polar أسفل الشريط الجانبي أكبر قليلًا."
+    ]
+  },
+  {
+    "version": "1.0.150",
+    "en": [
+      "New Features: Choose from 12 appearances, including the new Emerald, Purple, Crimson, and Teal themes. Preview each palette in Appearance and apply it to save your choice.",
+      "Improvements: The Theme button now uses the same palette icon as the Appearance window.",
+      "Fixes: Corner lighting now extends smoothly behind the sidebar in Emerald, Purple, Crimson, and Teal.",
+      "Improvements: A plain row click in Deep Uninstaller selects only that row. Clicking a checkbox toggles an item of the same type. To switch from games to programs or back, click the row or its checkbox without Ctrl or Shift. Multi-select shortcuts keep each batch to one type.",
+      "Fixes: When Steam has removed the installation record and only verified non-executable images or logs remain, Polar reports the game as removed with leftovers, keeps the files, and removes the stale entry from the installed list."
+    ],
+    "ar": [
+      "إضافات جديدة: اختر من بين 12 مظهرًا، منها الزمردي والبنفسجي والقرمزي والفيروزي. عاين الألوان من نافذة المظهر ثم اضغط «تطبيق المظهر» لحفظ اختيارك.",
+      "تحسينات: يستخدم زر المظهر الآن نفس أيقونة لوحة الألوان الموجودة في نافذة المظهر.",
+      "إصلاحات: يمتد تدرّج إضاءة الزاوية بسلاسة خلف الشريط الجانبي في المظاهر الزمردي والبنفسجي والقرمزي والفيروزي.",
+      "تحسينات: تحدد النقرة العادية في الإزالة العميقة الصف وحده. يضيف مربع التحديد عنصرًا من النوع نفسه أو يلغي تحديده. للتبديل بين الألعاب والبرامج، انقر على الصف أو مربعه دون Ctrl أو Shift. يبقى التحديد المتعدد محصورًا في نوع واحد لكل دفعة.",
+      "إصلاحات: إذا أزال Steam سجل تثبيت اللعبة ولم تبقَ إلا صور أو سجلات غير قابلة للتشغيل، يعرض Polar نتيجة الإزالة مع بقايا، ويحتفظ بالملفات ويزيل الإدخال القديم من قائمة المثبّتات."
+    ]
+  },
+  {
+    "version": "1.0.149",
+    "en": [
+      "New Features: Use Ctrl+Click to toggle individual programs and Shift+Click to select a range in Deep Uninstaller.",
+      "New Features: Use Ctrl+A to select removable programs in the filtered list, or Ctrl+D or Esc to clear the selection. Range selection also skips unsupported entries.",
+      "Improvements: Selected rows and keyboard focus are visible across themes. Sorting and language changes preserve selection, and filters keep selected rows that remain visible.",
+      "New Features: The selection tip and the ? button explain the shortcuts. Press F1 to open help, and see the selected count and verification details below the list.",
+      "Fixes: Stop after current lets the active removal and verification finish before stopping the batch.",
+      "Improvements: Batch progress shows the current program and its position. The final summary reports successes, failures, items that need manual completion, and skipped items.",
+      "Improvements: Deep Uninstaller warns when other programs may depend on shared components in the selection."
+    ],
+    "ar": [
+      "إضافات جديدة: استخدم Ctrl مع النقر لتبديل تحديد برنامج، أو Shift مع النقر لتحديد نطاق في الإزالة العميقة.",
+      "إضافات جديدة: استخدم Ctrl+A لتحديد البرامج القابلة للإزالة في القائمة المصفّاة، أو Ctrl+D أو Esc لمسح التحديد. يتجاوز تحديد النطاق أيضًا العناصر غير المدعومة.",
+      "تحسينات: يظهر تحديد الصف وتركيز لوحة المفاتيح بوضوح في جميع المظاهر. يبقى التحديد عند تغيير الفرز أو اللغة، وتحتفظ التصفية بالصفوف المحددة التي تظل ظاهرة.",
+      "إضافات جديدة: يشرح التلميح وزر ؟ اختصارات التحديد. اضغط F1 لفتح المساعدة، واطّلع أسفل القائمة على عدد العناصر المحددة وكيف يُتحقق من إزالتها.",
+      "إصلاحات: يتيح زر الإيقاف بعد العنصر الحالي إكمال إزالته والتحقق منها ثم يوقف بقية الدفعة.",
+      "تحسينات: يظهر اسم البرنامج الجاري ورقمه ضمن الدفعة. يوضح الملخص ما نجح وما تعذّر وما يحتاج إلى إكمال يدوي وما تم تجاوزه.",
+      "تحسينات: تعرض الإزالة العميقة تحذيرًا عند تحديد مكوّنات مشتركة قد تعتمد عليها برامج أخرى."
+    ]
+  },
+  {
+    "version": "1.0.148",
+    "en": [
+      "New Features: Show hidden and system items from the File Browser menu or with Ctrl+H. These items are marked in the list, and your choice is saved.",
+      "New Features: Select and copy release notes in What's New. Open Show All Changes to copy the full list, or copy text from supported summaries and details on other pages.",
+      "Improvements: Folder sizes include hidden and system contents even when those items are hidden. Partial measurements are marked with ≥.",
+      "Improvements: Delete eligible hidden or system items using the usual controls. Permanent deletion shows an extra warning for these items.",
+      "Improvements: Folder links can show the size of a readable local target. The ↗ marker identifies target sizes, which are excluded from combined selection totals.",
+      "Fixes: Opening a compatibility link such as Local Settings or Application Data now shows the real folder and its contents. Back returns to the previous folder.",
+      "Fixes: Folders Windows denies access to now show an error instead of opening as an empty list.",
+      "Improvements: Block deletion of Windows boot, recovery, Store, installer and upgrade locations, including items within those folders.",
+      "Improvements: File Browser also checks short Windows path names and refuses to delete a folder containing a protected location. Deleting an eligible folder link leaves its target intact."
+    ],
+    "ar": [
+      "إضافات جديدة: أظهر العناصر المخفية وعناصر النظام من قائمة متصفح الملفات أو بالاختصار Ctrl+H. تظهر علامة besideها ويُحفظ اختيارك.",
+      "إضافات جديدة: يمكنك تحديد نص ملاحظات الإصدار ونسخه. افتح عرض جميع التغييرات لنسخ القائمة كاملة، ويمكنك أيضًا نسخ النص من الملخصات والتفاصيل التي تدعم التحديد في الصفحات الأخرى.",
+      "تحسينات: يشمل حجم المجلد محتوياته المخفية وعناصر النظام حتى عند إخفائها من القائمة. تظهر علامة ≥ إذا كان الحساب جزئيًا.",
+      "تحسينات: يمكنك حذف العناصر المخفية وعناصر النظام المسموح بحذفها بالأدوات المعتادة. يظهر تحذير إضافي قبل تأكيد حذفها نهائيًا.",
+      "تحسينات: تظهر علامة ↗ بجانب حجم المجلد المحلي الذي تشير إليه الوصلة إذا أمكن قراءته. لا يدخل هذا الحجم في المجموع عند تحديد عدة عناصر.",
+      "إصلاحات: عند فتح وصلة مثل Local Settings أو Application Data، يعرض المتصفح المجلد الفعلي ومحتوياته. يعيدك زر الرجوع إلى المجلد السابق.",
+      "إصلاحات: إذا منع Windows الوصول إلى مجلد، يعرض المتصفح رسالة خطأ بدل قائمة فارغة.",
+      "تحسينات: يمنع البرنامج حذف مواقع الإقلاع والاسترداد ومتجر Microsoft وملفات تثبيت Windows وترقيته، بما فيها العناصر داخل تلك المجلدات.",
+      "تحسينات: ملفات متصفح الملفات أيضًا تتحقق من الأسماء المختصرة لمسارات Windows وترفض حذف مجلد يحتوي على موقع محمي. عند حذف وصلة مسموح بحذفها، يبقى المجلد الهدف سليمًا."
+    ]
+  },
+  {
+    "version": "1.0.147",
+    "en": [
+      "Fixes: Dashboard scans and refreshes keep running when you switch language or theme, and reopening Dashboard brings back the active scan with its progress and results.",
+      "Fixes: Arabic sizes, percentages, drive letters, dates and paths now appear in the correct order, and Dashboard values stay under their labels and beside their icons in both languages.",
+      "Fixes: Program and game logos are restored correctly, Steam icons are detected more reliably, and duplicate entries in the program list are merged.",
+      "Improvements: You can switch language during uninstall, leftover checks, Quick Cleaner, folder size calculations and duplicate scans without restarting the current page or operation.",
+      "Improvements: Dashboard scan progress and cancellation are shown in both languages, and scans are recorded in the Activity Log when they start, finish or are cancelled.",
+      "Improvements: Version, path and size text now line up with the surrounding layout in Home, Deep Uninstaller, File Browser and Update Center.",
+      "Performance & Stability: The app stays responsive while lists load and settings save, ignores outdated scan results, and saves pending settings before closing.",
+      "Performance & Stability: If the saved settings file is damaged, the app recovers them from a working backup, and a page that fails to open now offers Retry instead of an error.",
+      "Performance & Stability: Crash reports are saved on your device with options to open the log folder or copy details. Opening the app a second time brings the existing window forward, and animation is reduced in Remote Desktop sessions."
+    ],
+    "ar": [
+      "إصلاحات: يستمر الفحص والتحديث في لوحة المعلومات عند تبديل اللغة أو المظهر، وعند العودة إلى اللوحة يظهر الفحص الجاري مع تقدّمه ونتائجه.",
+      "إصلاحات: تظهر الأحجام والنسب وحروف الأقراص والتواريخ والمسارات بالترتيب الصحيح في العربية، وتبقى قيم لوحة المعلومات تحت عناوينها وبجانب أيقوناتها في اللغتين.",
+      "إصلاحات: تُستعاد أيقونات البرامج والألعاب بشكل صحيح، ويُكتشف أيقونات Steam بموثوقية أكبر، وتُدمج العناصر المكررة في قائمة البرامج.",
+      "تحسينات: يمكن تبديل اللغة أثناء الإزالة وفحص البقايا والتنظيف السريع وحساب أحجام المجلدات وفحص الملفات المكررة دون إعادة تشغيل الصفحة أو العملية الحالية.",
+      "تحسينات: يظهر تقدّم فحص لوحة المعلومات ويمكن إلغاؤه باللغتين، وتُسجّل عمليات الفحص في سجل النشاط عند البدء أو الاكتمال أو الإلغاء.",
+      "تحسينات: أصبحت أرقام الإصدارات والمسارات والأحجام متناسقة مع التصميم المحيط في الرئيسية والإزالة العميقة ومتصفح الملفات ومركز التحديث.",
+      "الأداء والاستقرار: يبقى التطبيق سريع الاستجابة أثناء تحميل القوائم وحفظ الإعدادات، ويتجاهل نتائج الفحص القديمة، ويحفظ الإعدادات المعلّقة قبل الإغلاق.",
+      "الأداء والاستقرار: إذا تلف ملف الإعدادات المحفوظ، تُستعاد الإعدادات من نسخة احتياطية سليمة، وتظهر صفحة الخطأ خيار إعادة المحاولة بدلًا من رسالة تقنية.",
+      "الأداء والاستقرار: تُحفظ تقارير الأعطال على جهازك مع خيار فتح مجلد السجلات أو نسخ التفاصيل. وعند فتح التطبيق مرة أخرى تُعرض النافذة الحالية، وتقل الحركة في جلسات سطح المكتب البعيد."
+    ]
+  },
+  {
+    "version": "1.0.146",
+    "en": [
+      "Improvements: Start verified removal immediately, with sequential batches, cancellation and clear per-item results.",
+      "Fixes: Preserve visible selection through sorting, add application/game filters and harden uninstall command parsing and child-process monitoring.",
+      "Fixes: Improve inventory identity, metadata placeholders, bilingual errors and core action reliability.",
+      "Improvements: Add back history and breadcrumbs while the Deep Uninstaller list keeps its scroll position and visible selection.",
+      "Improvements: Refine the Deep Uninstaller hover animation and card layout without changing list behaviour.",
+      "Fixes: Restore real program and game logos in the installed single-file build, retry failed icons on every scan, and write one icon summary with failure reasons to the Activity Log."
+    ],
+    "ar": [
+      "تحسينات: بدء الإزالة المتحقق منها مباشرة، مع إزالة متتابعة وإلغاء ونتائج واضحة لكل عنصر.",
+      "إصلاحات: حفظ التحديد الظاهر عند الفرز، وإضافة تصفية البرامج والألعاب، وتحسين قراءة أوامر الإزالة ومراقبة العمليات التابعة.",
+      "إصلاحات: تحسين هوية عناصر القائمة والبيانات المفقودة ورسائل الخطأ باللغتين وموثوقية الأزرار.",
+      "تحسينات: إضافة سجل الرجوع ومسار التنقل مع احتفاظ قائمة إزالة التطبيقات بموضع التمرير والتحديد الظاهر.",
+      "تحسينات: تحسين حركة التمرير وتخطيط البطاقات في إزالة التطبيقات دون تغيير سلوك القائمة.",
+      "إصلاحات: استعادة شعارات البرامج والألعاب الحقيقية في نسخة الملف الواحد المثبتة، وإعادة محاولة الأيقونات الفاشلة عند كل فحص، وكتابة ملخص واحد للأيقونات مع أسباب الإخفاق في سجل النشاط."
+    ]
+  },
+  {
+    "version": "1.0.145",
+    "en": [
+      "New Features: Discover working browser shortcuts with keycap hints, F1 help and a dismissible selection tip.",
+      "Improvements: Remember dismissed tips and preserve list-scoped selection/deletion keys and existing confirmations.",
+      "Improvements: Move the dynamic version credit below sidebar links with LTR text, What's New access and scrolling."
+    ],
+    "ar": [
+      "إضافات جديدة: توضيح اختصارات المتصفح بتلميحات المفاتيح ومساعدة F1 ونصيحة تحديد قابلة للإخفاء.",
+      "تحسينات: حفظ إخفاء النصائح وحصر مفاتيح التحديد والحذف في القوائم مع الحفاظ على التأكيدات الحالية.",
+      "تحسينات: نقل رقم الإصدار أسفل روابط الشريط الجانبي باتجاه ثابت، مع فتح ما الجديد وإتاحة التمرير."
+    ]
+  },
+  {
+    "version": "1.0.144",
+    "en": [
+      "Improvements: Sharper, larger PU letterforms without a heavy shadow in Windows icons and shortcuts.",
+      "Improvements: Default Quick Cleaner to User Temp and System Temp, preserve saved choices, and show the selected size estimate.",
+      "New Features: Show installed-program count and a persistent total of recorded cleanup bytes and known verified uninstall sizes in Dashboard.",
+      "Fixes: Display readable drive names and highlight storage usage at 85% with a Quick Cleaner shortcut.",
+      "Improvements: Add helpful loading and empty states with navigation to Deep Uninstaller.",
+      "Fixes: Align release-note categories and remove repeated category prefixes from displayed entries.",
+      "Improvements: Refine File Browser layout and discoverable sorting; group duplicate results with filters, smart selection and protected retained copies."
+    ],
+    "ar": [
+      "تحسينات: حروف PU أكبر وأوضح دون ظل ثقيل في أيقونات Windows والاختصارات.",
+      "تحسينات: تحديد ملفات المستخدم والنظام المؤقتة افتراضيًا، مع حفظ الاختيارات وعرض الحجم المتوقع للعناصر المحددة.",
+      "إضافات جديدة: عرض عدد البرامج المثبّتة وإجمالي محفوظ لمساحة التنظيف المسجّلة وأحجام الإزالة المعروفة والمتحقق منها في لوحة المعلومات.",
+      "إصلاحات: عرض أسماء الأقراص بوضوح والتحذير عند استخدام 85% مع اختصار للتنظيف السريع.",
+      "تحسينات: توضيح حالات التحميل والقوائم الفارغة وإضافة انتقال إلى Deep Uninstaller.",
+      "إصلاحات: محاذاة أقسام ما الجديد وإزالة تكرار أسماء الأقسام من النصوص المعروضة.",
+      "تحسينات: تحسين تخطيط متصفح الملفات ووضوح الفرز، وتجميع المكررات مع فلاتر وتحديد ذكي وحماية النسخة المحفوظة."
+    ]
+  },
+  {
+    "version": "1.0.143",
+    "en": [
+      "Fixes: Handle Dashboard clicks originating from inline text safely.",
+      "Improvements: Combine overlapping Dashboard refresh requests and ignore loading results after leaving the page.",
+      "Performance & Stability: Preserve the active page when folding the sidebar; avoid reloading the same page on repeated clicks.",
+      "Performance & Stability: Batch Activity Log scrolling and keep click-statistics disk writes off the UI lock.",
+      "Fixes: Guard active operations during navigation and handle unreadable icons without interrupting the page.",
+      "Improvements: Record local error details to help diagnose unexpected failures.",
+      "Fixes: Refresh installed Polar icons and matching Windows shortcuts using the official PU artwork without resetting the system icon cache.",
+      "Fixes: Protect active .NET runtime and updater files during Temp cleanup, skip empty Recycle Bins, and clearly report partial cleanup failures."
+    ],
+    "ar": [
+      "إصلاحات: معالجة الضغط على النصوص داخل لوحة المعلومات بأمان.",
+      "تحسينات: تجميع طلبات تحديث لوحة المعلومات المتداخلة وتجاهل نتائج التحميل بعد مغادرة الصفحة.",
+      "الأداء والاستقرار: إبقاء الصفحة عند طي الشريط الجانبي ومنع إعادة تحميلها عند الضغط المتكرر عليها.",
+      "الأداء والاستقرار: تجميع تمرير سجل النشاط وفصل كتابة إحصاءات النقرات عن قفل الواجهة.",
+      "إصلاحات: حماية العمليات النشطة أثناء التنقل ومعالجة الأيقونات التالفة دون تعطيل الصفحة.",
+      "تحسينات: تسجيل تفاصيل الأخطاء محليًا للمساعدة في تشخيص الأعطال غير المتوقعة.",
+      "إصلاحات: تحديث أيقونات Polar المثبّتة واختصارات Windows المطابقة بالشعار الرسمي دون مسح كاش أيقونات النظام.",
+      "إصلاحات: حماية ملفات تشغيل .NET والتحديث أثناء تنظيف Temp، وتجاوز سلة المحذوفات الفارغة، وتوضيح نتائج التنظيف الجزئي."
+    ]
+  },
+  {
+    "version": "1.0.142",
+    "en": [
+      "Improvements: Refresh the official PU logo and Windows icons with smooth, transparent rounded corners.",
+      "New Features: Introduce Midnight Champagne as the default theme while preserving saved theme preferences.",
+      "Improvements: Refine the darker navy background with subtle corner lighting matching the other themes.",
+      "Fixes: Keep sidebar lighting continuous and navigation text and icons consistent when switching themes."
+    ],
+    "ar": [
+      "تحسينات: تحديث شعار PU وأيقونات Windows بزوايا ناعمة وشفافة.",
+      "إضافات جديدة: اعتماد Midnight Champagne كثيم افتراضي مع الحفاظ على الثيم المحفوظ للمستخدم.",
+      "تحسينات: خلفية كحلية أغمق قليلاً وإضاءة زوايا خفيفة بنفس أسلوب الثيمات الأخرى.",
+      "إصلاحات: توحيد الإضاءة خلف الشريط الجانبي وألوان نصوص وأيقونات التنقل عند تبديل الثيم."
+    ]
+  },
+  {
+    "version": "1.0.141",
+    "en": [
+      "New Features: Enable verified Epic game removal in the main application using installed build manifests and exact Epic/EOSH installation records, with metadata backups.",
+      "Improvements: Use one Polar confirmation to close the verified launcher and continue game removal automatically, including authorized termination of remaining launcher UI processes when needed.",
+      "Improvements: Add shared close-and-continue handling for supported GOG, Ubisoft, Rockstar, Battle.net, Riot and EA/Origin game-specific uninstall commands; unsupported installations remain blocked.",
+      "Fixes: Recheck replacement launcher helper processes instead of stopping after the first process snapshot times out.",
+      "Fixes: Accept valid non-padded Epic installation identifiers and verify build-name aliases against version, launch executable and matching EOSH metadata.",
+      "Fixes: Match Battle.net and Riot uninstall registrations by exact product identity when InstallLocation is missing; reject conflicting paths and ambiguous product arguments.",
+      "Performance & Stability: Verify removal before reporting success, preserve saves and unrelated files, and refuse to treat unreadable launcher registrations as proof of removal.",
+      "Compatibility: Keep the existing Steam removal workflow unchanged. Third-party uninstallers and Windows may still request their own confirmation."
+    ],
+    "ar": [
+      "إضافات جديدة: تفعيل إزالة ألعاب Epic المتحقق منها في البرنامج الأساسي باستخدام قوائم ملفات البناء وسجلات Epic وEOSH المحددة، مع نسخ بيانات التثبيت احتياطيًا.",
+      "تحسينات: موافقة واحدة داخل Polar لإغلاق اللانشر المتحقق منه ومتابعة إزالة اللعبة تلقائيًا، بما يشمل إنهاء عمليات واجهته المتبقية عند الحاجة ضمن التفويض نفسه.",
+      "تحسينات: توحيد الإغلاق والمتابعة لأوامر إزالة الألعاب المحددة المدعومة في GOG وUbisoft وRockstar وBattle.net وRiot وEA/Origin، مع إبقاء التثبيتات غير المدعومة محظورة.",
+      "إصلاحات: إعادة فحص عمليات اللانشر المساعدة البديلة بدل التوقف عند انتهاء مهلة انتظار المجموعة الأولى.",
+      "إصلاحات: قبول معرّفات تثبيت Epic الصحيحة غير المبطنة بالأصفار، والتحقق من اختلاف اسم البناء باستخدام الإصدار وملف التشغيل وبيانات EOSH المطابقة.",
+      "إصلاحات: مطابقة أوامر إزالة Battle.net وRiot بمعرّف المنتج الدقيق عند غياب مسار التثبيت، ورفض المسارات المتعارضة والمعرّفات الملتبسة.",
+      "الأداء والاستقرار: التحقق من الإزالة قبل إعلان نجاحها وحفظ بيانات الألعاب والملفات غير المرتبطة، وعدم اعتبار تعذر قراءة سجلات اللانشر دليلًا على الإزالة.",
+      "التوافق: الإبقاء على آلية إزالة Steam دون تغيير. قد يطلب Windows أو مزيل اللعبة الرسمي تأكيده الخاص."
+    ]
+  },
+  {
+    "version": "1.0.140",
+    "en": [
+      "New Features: Theme-aware translucent dialogs adapt to all seven themes; Appearance Gallery previews the pending tint immediately and only saves it with Apply.",
+      "Improvements: Improved Duplicate Finder readability with theme-consistent primary, secondary and accent text colors.",
+      "Improvements: Simplified duplicate results into a unified virtualized list, keeping verified copies adjacent in a predictable order.",
+      "Fixes: Fixed low-contrast text in duplicate search results, including Rose Noir, without compromising White or Beige.",
+      "Fixes: Removed repetitive group labels; clearly mark and protect a retained copy while preserving content revalidation and existing safe cleanup."
+    ],
+    "ar": [
+      "إضافات جديدة: نوافذ شفافة تتكيف مع الثيمات السبعة؛ يعاين معرض المظهر اللون المحدد فورًا ولا يحفظه إلا عند التطبيق.",
+      "تحسينات: تحسين وضوح نتائج الملفات المكررة بألوان متناسقة للنصوص الأساسية والثانوية والعناصر المميزة.",
+      "تحسينات: تبسيط النتائج إلى قائمة موحدة افتراضية العرض مع إبقاء النسخ المتحقق منها متجاورة بترتيب ثابت.",
+      "إصلاحات: إصلاح النصوص منخفضة التباين في نتائج البحث، بما فيها الوردي الداكن، مع الحفاظ على وضوح الأبيض والبيج.",
+      "إصلاحات: إزالة عناوين المجموعات المتكررة وتمييز نسخة محفوظة وحمايتها مع الحفاظ على إعادة التحقق من المحتوى والتنظيف الآمن."
+    ]
+  }
+]

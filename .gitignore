@@ -48,3 +48,11 @@
 # Generated build metadata
 *.deps.json
 *.runtimeconfig.json
+
+# Node.js and Tauri
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/
+*.local
