@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.2.3",
+    "en": [
+      "Improvements: All themes except White and Pure Black now use the same overhead lamp lighting as Obsidian Gold, tinted with each theme's accent color.",
+      "Improvements: Crimson is now a richer, truer red with matching red surfaces and accents across the Dashboard for a clean, consistent look."
+    ],
+    "ar": [
+      "تحسينات: تستخدم جميع المظاهر ما عدا الأبيض والأسود الداكن الآن نظام الإضاءة نفسه للمصباح العلوي كما في مظهر أسود وذهبي، بلون كل مظهر.",
+      "تحسينات: أصبح المظهر القرمزي أحمر أعمق وأقرب إلى القرمزي الحقيقي، مع ألوان أسطح وعناصر متناسقة في لوحة المعلومات لمظهر نظيف وموحد."
+    ]
+  },
+  {
     "version": "1.2.2",
     "en": [
       "Fixes: Recent Uninstalls now keeps the real logo for every program and game: logos are captured before removal and saved in a persistent icon cache, and missing logos on older history entries are recovered from Steam artwork, remaining shortcuts, or a matching downloaded installer instead of showing a question mark.",

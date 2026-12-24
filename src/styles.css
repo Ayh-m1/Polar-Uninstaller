@@ -1906,36 +1906,15 @@ select option {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse 46% 52% at 0% 0%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 100%),
-    radial-gradient(ellipse 46% 52% at 100% 100%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 100%),
-    var(--bg);
-}
-
-:root[data-theme="Obsidian Gold"] .bg-glow,
-:root[data-theme="Lamplight"] .bg-glow {
-  background:
     radial-gradient(ellipse 60% 74% at 50% -12%, color-mix(in srgb, var(--accent) 23%, transparent), transparent 72%),
     var(--bg);
 }
 
-:root[data-theme="Midnight Champagne"] .bg-glow {
+:root[data-theme="White"] .bg-glow {
   background:
-    radial-gradient(ellipse 56% 68% at 0% 0%, color-mix(in srgb, #f0d7a7 18%, transparent), transparent 75%),
-    radial-gradient(ellipse 48% 58% at 100% 100%, color-mix(in srgb, #203a52 60%, transparent), transparent 75%),
+    radial-gradient(ellipse 46% 52% at 0% 0%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 100%),
+    radial-gradient(ellipse 46% 52% at 100% 100%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 100%),
     var(--bg);
-}
-
-:root[data-theme="Black"] .bg-glow {
-  background:
-    radial-gradient(ellipse 46% 56% at 50% -6%, rgba(255, 255, 255, 0.17), transparent 74%),
-    #050505;
-}
-
-:root[data-theme="Beige"] .bg-glow {
-  background:
-    radial-gradient(ellipse 46% 52% at 0% 0%, color-mix(in srgb, #f4e8d7 72%, transparent), transparent 100%),
-    radial-gradient(ellipse 46% 52% at 100% 100%, color-mix(in srgb, #c8a884 55%, transparent), transparent 100%),
-    #e5d1b4;
 }
 
 :root[data-theme="Pure Black"] .bg-glow {

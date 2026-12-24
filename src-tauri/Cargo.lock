@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "polar-uninstaller-tauri"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "chrono",
  "serde",

@@ -62,8 +62,8 @@ export const THEMES: Record<string, ThemePalette> = {
     sidebar: '#191127', secondaryBackground: '#1D142D', accentText: '#100D1C', hoverAccent: '#BFA9FC',
   },
   Crimson: {
-    background: '#190B10', glow: '#2B111A', card: '#38151F', border: '#63303E', accent: '#E8748A', text: '#FFF0F3', dim: '#D4A6B1',
-    sidebar: '#240D15', secondaryBackground: '#2B111A', accentText: '#190B10', hoverAccent: '#F08FA2',
+    background: '#170A0B', glow: '#381014', card: '#2F1115', border: '#6F2A34', accent: '#F04B57', text: '#FFF2F2', dim: '#D8A9AD',
+    sidebar: '#210B0D', hover: '#3B171C', secondaryBackground: '#2A0E12', accentText: '#1C090C', hoverAccent: '#FF6A75',
   },
   Teal: {
     background: '#07191D', glow: '#0C2B31', card: '#10343B', border: '#20565B', accent: '#24B8B0', text: '#EEFFFD', dim: '#9BCAC8',
@@ -152,9 +152,15 @@ function wpfContrastText(accent: string): string {
 }
 
 const LIGHT_SCENE_THEMES = new Set(['White', 'Beige', 'Dawn Sand']);
+/** White and Pure Black keep their own looks; every other theme uses the Obsidian Gold lamp. */
+const LAMP_EXCLUDED_THEMES = new Set(['White', 'Pure Black']);
 
 export function isSceneLightTheme(name: string): boolean {
   return LIGHT_SCENE_THEMES.has(resolveTheme(name));
+}
+
+export function usesLampLighting(name: string): boolean {
+  return !LAMP_EXCLUDED_THEMES.has(resolveTheme(name));
 }
 
 /** WPF MakeGlow: radius .42 with stops at 0, .35, 1. */
@@ -163,49 +169,24 @@ function makeGlow(color: string, alpha: number, at: string, rx = 0.42, ry = 0.42
   return `radial-gradient(ellipse ${rx * 100}% ${ry * 100}% at ${at}, ${rgba(color, a / 255)} 0%, ${rgba(color, Math.floor(a / 2) / 255)} 35%, ${rgba(color, 0)} 100%)`;
 }
 
-/** WPF MainWindow.Render + ChampagneLighting: the background lights of the window. */
-function wpfBackgroundImage(name: string, p: ThemePalette, isNavy: boolean): { base: string; image: string } {
+/** WPF MainWindow.Render: the background lights of the window. */
+function wpfBackgroundImage(name: string, p: ThemePalette): { base: string; image: string } {
   let base = p.background;
   if (name === 'Black') base = '#050505';
   if (name === 'Beige') base = '#E5D1B4';
-  if (isNavy) {
-    return {
-      base: p.background,
-      image: `linear-gradient(180deg, ${p.background} 0%, ${p.secondaryBackground ?? p.background} 100%), ${makeGlow(p.accent, 24, '0% 0%')}, ${makeGlow(p.accent, 18, '100% 100%')}`,
-    };
-  }
   if (name === 'Pure Black') return { base, image: '#030303' };
 
-  let top = p.accent;
-  let bottom = p.accent;
-  let aTop = 40;
-  let aBottom = 40;
-  if (name === 'Beige') {
-    top = '#F4E8D7';
-    bottom = '#C8A884';
-    aTop = 44;
-    aBottom = 34;
-  } else if (name === 'Black') {
-    top = '#FFFFFF';
-    bottom = '#FFFFFF';
-    aTop = 46;
-    aBottom = 46;
-  }
-  if (name === 'Rose Noir') {
+  // White keeps the two subtle corner lights; every other theme uses the
+  // Lamplight / Obsidian Gold single lamp above the window, tinted with its accent.
+  if (name === 'White') {
     return {
       base,
-      image: `${makeGlow(p.accent, 88, '0% 0%')}, ${makeGlow(p.accent, 68, '100% 100%')}, ${base}`,
-    };
-  }
-  if (name === 'Lamplight' || name === 'Obsidian Gold') {
-    return {
-      base,
-      image: `${makeGlow(p.accent, 58, '50% -12%', 0.62, 0.75)}, ${base}`,
+      image: `${makeGlow(p.accent, 40, '0% 0%')}, ${makeGlow(p.accent, 40, '100% 100%')}, ${base}`,
     };
   }
   return {
     base,
-    image: `${makeGlow(top, aTop, '0% 0%')}, ${makeGlow(bottom, aBottom, '100% 100%')}, ${base}`,
+    image: `${makeGlow(p.accent, 58, '50% -12%', 0.62, 0.75)}, ${base}`,
   };
 }
 
@@ -276,7 +257,7 @@ export function applyTheme(name: string): ThemePalette {
   root.setProperty('--wpf-log-error', isPureBlack ? '#FFFFFF' : light ? '#A22C2C' : '#FF8B88');
   root.setProperty('--wpf-log-warning', isPureBlack ? '#CECECE' : light ? '#956014' : '#F0C274');
 
-  const bg = wpfBackgroundImage(resolved, p, isNavy);
+  const bg = wpfBackgroundImage(resolved, p);
   root.setProperty('--wpf-bg-base', bg.base);
   root.setProperty('--wpf-bg-image', bg.image);
 

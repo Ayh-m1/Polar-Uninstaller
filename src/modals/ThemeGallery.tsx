@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../context';
 import { Icon } from '../icons';
-import { applyTheme, resolveTheme, THEMES, type ThemePalette } from '../themes';
+import { applyTheme, hexRgb, resolveTheme, THEMES, usesLampLighting, type ThemePalette } from '../themes';
 import { Modal } from '../ui';
 
 const THEME_ORDER = [
@@ -69,6 +69,7 @@ function previewColors(theme: string, p: ThemePalette) {
 
 function MiniPreview({ theme, palette }: { theme: string; palette: ThemePalette }) {
   const c = previewColors(theme, palette);
+  const lamp = usesLampLighting(theme);
   const marks = 24;
   const lit = 15;
   const style: CSSProperties = {
@@ -76,9 +77,12 @@ function MiniPreview({ theme, palette }: { theme: string; palette: ThemePalette 
     borderColor: c.border,
     color: c.text,
   };
+  const glow = lamp
+    ? `radial-gradient(ellipse 62% 75% at 50% -12%, rgba(${hexRgb(c.accent)}, 0.23) 0%, rgba(${hexRgb(c.accent)}, 0.115) 35%, transparent 100%), ${c.bg}`
+    : `radial-gradient(ellipse 70% 60% at 18% 0%, ${c.glow} 0%, transparent 68%)`;
   return (
     <div className="theme-mini" style={style} aria-hidden="true">
-      <div className="theme-mini-glow" style={{ background: `radial-gradient(ellipse 70% 60% at 18% 0%, ${c.glow} 0%, transparent 68%)` }} />
+      <div className="theme-mini-glow" style={{ background: glow }} />
       <div className="wm-nav" style={{ background: c.hover, borderColor: c.border }}>
         <span className="wm-pill" style={{ background: c.accent }} />
         {[0, 1, 2, 3, 4].map((i) => (
