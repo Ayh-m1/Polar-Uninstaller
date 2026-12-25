@@ -1281,6 +1281,24 @@ fn is_safe_full_name(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
 }
 
+/// True while the exact per-user Store package registration exists in the
+/// AppModel repository. Mirrors WPF `StorePackageService.IsPackageRegistered`:
+/// invalid identities and unreadable keys count as registered, so removal is
+/// never verified from a malformed name or a failed read.
+pub fn store_package_registered(full_name: &str) -> bool {
+    let full_name = full_name.trim();
+    if !is_safe_full_name(full_name) {
+        return true;
+    }
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let path = format!(r"{}\{}", STORE_REPOSITORY, full_name);
+    match hkcu.open_subkey_with_flags(&path, KEY_READ) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
+}
+
 fn is_safe_identity(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 200

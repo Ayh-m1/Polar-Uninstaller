@@ -37,6 +37,34 @@ struct MemoryStatusEx {
 }
 
 #[repr(C)]
+struct Luid {
+    low: u32,
+    high: i32,
+}
+
+#[repr(C)]
+struct TokenPrivilege {
+    count: u32,
+    luid: Luid,
+    attributes: u32,
+}
+
+#[repr(C)]
+struct SystemInfo {
+    processor_architecture: u16,
+    reserved: u16,
+    page_size: u32,
+    minimum_application_address: *mut c_void,
+    maximum_application_address: *mut c_void,
+    active_processor_mask: usize,
+    number_of_processors: u32,
+    processor_type: u32,
+    allocation_granularity: u32,
+    processor_level: u16,
+    processor_revision: u16,
+}
+
+#[repr(C)]
 #[allow(dead_code)]
 struct PerformanceInformation {
     cb: u32,
@@ -95,11 +123,34 @@ unsafe extern "system" {
     fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
     fn K32GetPerformanceInfo(p_performance_information: *mut PerformanceInformation, cb: u32) -> i32;
     fn GetUserDefaultUILanguage() -> u16;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn GetLastError() -> u32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+    fn GetSystemInfo(lp_system_info: *mut SystemInfo);
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn OpenProcessToken(process: *mut c_void, desired_access: u32, token: *mut *mut c_void) -> i32;
+    fn LookupPrivilegeValueW(system_name: *const u16, name: *const u16, luid: *mut Luid) -> i32;
+    fn AdjustTokenPrivileges(
+        token: *mut c_void,
+        disable_all: i32,
+        new_state: *const TokenPrivilege,
+        buffer_len: u32,
+        previous_state: *mut TokenPrivilege,
+        return_len: *mut u32,
+    ) -> i32;
 }
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    fn RtlAdjustPrivilege(privilege: u32, enable: u8, current_thread: u8, enabled: *mut u8) -> i32;
+    fn NtQuerySystemInformation(
+        system_information_class: u32,
+        system_information: *mut c_void,
+        system_information_length: u32,
+        return_length: *mut u32,
+    ) -> i32;
     fn NtSetSystemInformation(info_class: u32, info: *mut c_void, len: u32) -> i32;
 }
 
@@ -310,26 +361,184 @@ pub fn memory_info() -> (u64, u64, u64) {
     (mem.ull_total_phys, mem.ull_avail_phys, cache)
 }
 
-/// Purges the Windows standby memory list. Requires an elevated token.
-pub fn purge_standby() -> Result<(), String> {
-    let mut old: u8 = 0;
-    let status = unsafe { RtlAdjustPrivilege(9, 1, 0, &mut old) }; // SeProfileSingleProcessPrivilege
-    if status != 0 {
+const SYSTEM_MEMORY_LIST_INFORMATION: u32 = 80;
+const MEMORY_PURGE_STANDBY_LIST: u32 = 4;
+const TOKEN_ADJUST_PRIVILEGES: u32 = 0x0020;
+const TOKEN_QUERY: u32 = 0x0008;
+const SE_PRIVILEGE_ENABLED: u32 = 0x0000_0002;
+const ERROR_SUCCESS: u32 = 0;
+const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
+
+fn system_page_size() -> u64 {
+    let mut info = SystemInfo {
+        processor_architecture: 0,
+        reserved: 0,
+        page_size: 0,
+        minimum_application_address: ptr::null_mut(),
+        maximum_application_address: ptr::null_mut(),
+        active_processor_mask: 0,
+        number_of_processors: 0,
+        processor_type: 0,
+        allocation_granularity: 0,
+        processor_level: 0,
+        processor_revision: 0,
+    };
+    unsafe { GetSystemInfo(&mut info) };
+    if info.page_size == 0 {
+        4096
+    } else {
+        info.page_size as u64
+    }
+}
+
+/// Total bytes currently on Windows' standby page lists: the cached RAM that
+/// the RAM Cache cleaner releases.
+pub fn standby_bytes() -> Option<u64> {
+    let mut counters = [0usize; 22];
+    let mut returned: u32 = 0;
+    let length = (counters.len() * std::mem::size_of::<usize>()) as u32;
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SYSTEM_MEMORY_LIST_INFORMATION,
+            counters.as_mut_ptr().cast::<c_void>(),
+            length,
+            &mut returned,
+        )
+    };
+    if status < 0 || (returned as usize) < 13 * std::mem::size_of::<usize>() {
+        return None;
+    }
+    let pages: u64 = counters[5..13].iter().map(|&value| value as u64).sum();
+    Some(pages.saturating_mul(system_page_size()))
+}
+
+struct EnabledPrivilege {
+    token: *mut c_void,
+    previous: TokenPrivilege,
+}
+
+impl Drop for EnabledPrivilege {
+    fn drop(&mut self) {
+        let mut returned: u32 = 0;
+        unsafe {
+            AdjustTokenPrivileges(
+                self.token,
+                0,
+                &self.previous,
+                0,
+                ptr::null_mut(),
+                &mut returned,
+            );
+            CloseHandle(self.token);
+        }
+    }
+}
+
+fn enable_profile_single_process_privilege() -> Result<EnabledPrivilege, String> {
+    let mut token: *mut c_void = ptr::null_mut();
+    let opened = unsafe {
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        )
+    };
+    if opened == 0 || token.is_null() {
         return Err("Clearing standby memory requires administrator privileges.".into());
     }
-    let mut command: u32 = 4; // MemoryPurgeStandbyList
-    let status2 = unsafe {
+    let name = crate::util::to_wide("SeProfileSingleProcessPrivilege");
+    let mut luid = Luid { low: 0, high: 0 };
+    let found = unsafe { LookupPrivilegeValueW(ptr::null(), name.as_ptr(), &mut luid) };
+    if found == 0 {
+        unsafe { CloseHandle(token) };
+        return Err("Clearing standby memory requires administrator privileges.".into());
+    }
+    let desired = TokenPrivilege {
+        count: 1,
+        luid,
+        attributes: SE_PRIVILEGE_ENABLED,
+    };
+    let mut previous = TokenPrivilege {
+        count: 0,
+        luid: Luid { low: 0, high: 0 },
+        attributes: 0,
+    };
+    let mut returned: u32 = 0;
+    let adjusted = unsafe {
+        AdjustTokenPrivileges(
+            token,
+            0,
+            &desired,
+            std::mem::size_of::<TokenPrivilege>() as u32,
+            &mut previous,
+            &mut returned,
+        )
+    };
+    let error = unsafe { GetLastError() };
+    if adjusted == 0 || error == ERROR_PRIVILEGE_NOT_HELD {
+        unsafe { CloseHandle(token) };
+        return Err("Clearing standby memory requires administrator privileges.".into());
+    }
+    if error != ERROR_SUCCESS {
+        unsafe { CloseHandle(token) };
+        return Err(format!(
+            "Windows could not enable the standby memory privilege (error {}).",
+            error
+        ));
+    }
+    Ok(EnabledPrivilege { token, previous })
+}
+
+/// Purges the Windows standby memory list and returns the number of standby
+/// bytes released. Requires an elevated token with SeProfileSingleProcessPrivilege.
+pub fn purge_standby() -> Result<u64, String> {
+    let before = standby_bytes();
+    if before == Some(0) {
+        return Ok(0);
+    }
+    let (_, available_before, _) = memory_info();
+    let privilege = enable_profile_single_process_privilege()?;
+    let mut command: u32 = MEMORY_PURGE_STANDBY_LIST;
+    let status = unsafe {
         NtSetSystemInformation(
-            80, // SystemMemoryListInformation
+            SYSTEM_MEMORY_LIST_INFORMATION,
             (&mut command as *mut u32).cast::<c_void>(),
             std::mem::size_of::<u32>() as u32,
         )
     };
-    if status2 != 0 {
+    drop(privilege);
+    if status < 0 {
+        if status == 0xC000_0061u32 as i32 {
+            return Err("Clearing standby memory requires administrator privileges.".into());
+        }
         return Err(format!(
             "Windows refused to clear standby memory (status 0x{:08X}).",
-            status2 as u32
+            status as u32
         ));
     }
-    Ok(())
+    let released = match (before, standby_bytes()) {
+        (Some(before), Some(after)) => before.saturating_sub(after),
+        _ => {
+            let (_, available_after, _) = memory_info();
+            available_after.saturating_sub(available_before)
+        }
+    };
+    Ok(released)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_privilege_layout_matches_win32() {
+        assert_eq!(std::mem::size_of::<Luid>(), 8);
+        assert_eq!(std::mem::size_of::<TokenPrivilege>(), 16);
+    }
+
+    #[test]
+    fn standby_page_query_reports_a_byte_count() {
+        // The query is read-only and works without elevation on Windows.
+        assert!(standby_bytes().is_some());
+    }
 }

@@ -297,14 +297,7 @@ fn ps_quote(value: &str) -> String {
 }
 
 fn package_installed(package_full_name: &str) -> bool {
-    let script = format!(
-        "if (Get-AppxPackage -Package '{}' -ErrorAction SilentlyContinue) {{ 'present' }} else {{ 'absent' }}",
-        ps_quote(package_full_name)
-    );
-    match run_powershell(&script, 30000) {
-        Ok((_, stdout, _)) => stdout.trim().eq_ignore_ascii_case("present"),
-        Err(_) => true,
-    }
+    crate::inventory::store_package_registered(package_full_name)
 }
 
 fn dir_has_content(path: &Path) -> bool {
@@ -531,7 +524,7 @@ fn launcher_record_removed_message(kind: &str, folder_remaining: bool) -> String
 
 /// Checks whether the application is really gone.
 pub fn verify_removed(program: &Program) -> (bool, String) {
-    if program.is_store || program.source.eq_ignore_ascii_case("Microsoft Store") {
+    if is_store_program(program) {
         let packages = store_packages(program);
         if packages.is_empty() {
             return (false, "The package registration is unknown.".into());
@@ -1194,6 +1187,7 @@ fn execute_store_removal(program: &Program) -> Result<(), String> {
             ps_quote(package)
         ));
     }
+    script.push_str("exit 0");
     let (code, _, stderr) = run_powershell(&script, 300000)?;
     if code != 0 {
         return Err(format!(
@@ -1387,7 +1381,7 @@ fn plan_launcher_route(program: &Program, kind: &str) -> Result<LauncherRoute, S
 /// to the quiet command or the exact MSI product GUID only when the primary
 /// command fails to remove the registration.
 fn execute_uninstall(program: &Program) -> Result<ExecOutcome, String> {
-    if program.is_store || program.source.eq_ignore_ascii_case("Microsoft Store") {
+    if is_store_program(program) {
         if store_packages(program).is_empty() {
             return Err("The Microsoft Store package identifier is missing.".into());
         }
@@ -1826,6 +1820,20 @@ fn strip_verbatim_prefix(path: &str) -> &str {
     trimmed
 }
 
+fn is_store_program(program: &Program) -> bool {
+    program.is_store || program.source.eq_ignore_ascii_case("Microsoft Store")
+}
+
+/// Windows owns `WindowsApps` with TrustedInstaller ACLs. Store package
+/// payloads there are only changed through Windows package management and
+/// must never be listed for leftover cleanup or deleted directly.
+fn is_windows_apps_path(path: &str) -> bool {
+    strip_verbatim_prefix(path)
+        .replace('/', "\\")
+        .split('\\')
+        .any(|segment| segment.eq_ignore_ascii_case("windowsapps"))
+}
+
 fn path_is_safe_leftover(path: &Path) -> bool {
     if path
         .components()
@@ -1836,6 +1844,9 @@ fn path_is_safe_leftover(path: &Path) -> bool {
     let raw = path.to_string_lossy();
     let s = strip_verbatim_prefix(&raw);
     if s.len() <= 3 {
+        return false;
+    }
+    if is_windows_apps_path(s) {
         return false;
     }
     let lower = s.to_ascii_lowercase();
@@ -2278,7 +2289,7 @@ fn is_sensitive_program(program: &Program) -> bool {
 }
 
 fn direct_removal_root(program: &Program) -> Result<PathBuf, String> {
-    if program.is_store || program.source.eq_ignore_ascii_case("Microsoft Store") {
+    if is_store_program(program) {
         return Err("Microsoft Store packages are removed through Windows package management.".into());
     }
     if !program.identifier.trim().is_empty() || launcher_kind(program).is_some() {
@@ -2501,6 +2512,7 @@ fn auto_close_scope_safe(program: &Program) -> bool {
     if is_protected_root(&cleaned)
         || is_protected_or_ancestor(&cleaned)
         || is_protected_anchor(&cleaned)
+        || is_windows_apps_path(&cleaned)
     {
         return false;
     }
@@ -2755,7 +2767,10 @@ fn scan_leftovers_with_sweep(program: &Program, sweep: Option<&SweepReport>) -> 
                     == normalized_location(&report.root.to_string_lossy())
             })
             .unwrap_or(false);
-    if !covered_by_sweep && !program.location.trim().is_empty() {
+    if !covered_by_sweep
+        && !is_store_program(program)
+        && !program.location.trim().is_empty()
+    {
         let loc = Path::new(program.location.trim());
         let path_is_dir = loc.is_dir();
         if loc.exists() {
@@ -2822,16 +2837,10 @@ fn scan_leftovers_with_sweep(program: &Program, sweep: Option<&SweepReport>) -> 
                 }
             }
         }
-        if !program.package_family.is_empty() {
-            let candidate = PathBuf::from(&local).join("Packages").join(&program.package_family);
-            if candidate.exists() {
-                collector.add_path(&candidate, "folder", "Store application data", "Package data folder");
-            }
-            // Store packages also keep per-user data under Packages\<family>\...
-            // and a writable LocalCache mirror named after the package family
-            // without the publisher id is not safe to guess; only the exact
-            // registered family is scanned above.
-        }
+        // Store packages keep per-user data under Packages\<family>. Windows
+        // owns that folder's lifecycle (Remove-AppxPackage clears it) and the
+        // whole folder is never offered for deletion here; only the exact
+        // package registration is verified above.
     }
 
     // 7. Start menu and desktop shortcuts that belong to the application.
@@ -5687,5 +5696,90 @@ mod tests {
         drop(gog_key);
         drop(ubisoft_other);
         drop(ubisoft_key);
+    }
+
+    #[test]
+    fn store_package_verification_uses_exact_registration() {
+        let mut program = program_stub("Polar Store Verify Fixture");
+        program.source = "Microsoft Store".into();
+        program.is_store = true;
+        let suffix = format!("{}", std::process::id());
+        let missing = format!("PolarTest.VerifyMissing_{}_x64__polar", suffix);
+        program.package_full_name = missing;
+        let (ok, reason) = verify_removed(&program);
+        assert!(ok, "an unregistered package must verify as removed: {reason}");
+
+        // A live repository registration under the exact full name must NOT be
+        // mistaken for a completed removal (the old Get-AppxPackage -Package
+        // probe always failed to bind and reported every package as gone).
+        let live = format!("PolarTest.VerifyLive_{}_x64__polar", suffix);
+        let key_path = format!(
+            r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\{}",
+            live
+        );
+        {
+            let _live_key = TestRegTree::create(&key_path, &[]);
+            assert!(package_installed(&live));
+            program.package_full_name = live.clone();
+            let (ok, reason) = verify_removed(&program);
+            assert!(!ok, "a registered package must not verify as removed");
+            assert!(
+                reason.contains("still installed"),
+                "unexpected verification reason: {reason}"
+            );
+        }
+        let (ok, reason) = verify_removed(&program);
+        assert!(ok, "removal should verify once the registration disappears: {reason}");
+    }
+
+    #[test]
+    fn windows_apps_store_payload_is_protected_from_leftovers() {
+        let tmp = TempDir::new("windowsapps");
+        let payload = tmp
+            .path()
+            .join("WindowsApps")
+            .join("PolarTest.FakeStore_1.0.0.0_x64__polar");
+        fs::create_dir_all(&payload).unwrap();
+        fs::write(payload.join("payload.bin"), vec![7u8; 512]).unwrap();
+
+        let mut program = program_stub("Polar Store Payload Fixture");
+        program.source = "Microsoft Store".into();
+        program.is_store = true;
+        program.location = payload.to_string_lossy().to_string();
+        program.package_family = "PolarTest.FakeStore_polar".into();
+        program.package_full_name = "PolarTest.FakeStore_1.0.0.0_x64__polar".into();
+
+        assert!(!path_is_safe_leftover(&payload));
+        assert!(direct_removal_root(&program).is_err());
+        let scan = scan_leftovers_inner(&program);
+        assert!(
+            !scan
+                .items
+                .iter()
+                .any(|item| is_windows_apps_path(&item.path)),
+            "WindowsApps payload must never be listed as a leftover: {:?}",
+            scan.items.iter().map(|item| &item.path).collect::<Vec<_>>()
+        );
+
+        // Even a stale/manual target under WindowsApps is refused before any
+        // filesystem call, so cleanup can never surface an Access denied error.
+        let refused = remove_leftovers_inner(
+            &[leftover_stub("folder", payload.to_string_lossy())],
+            "test-owner",
+            false,
+            "polar-test-windowsapps",
+        );
+        assert_eq!(refused.items.len(), 1);
+        assert!(!refused.items[0].success);
+        assert!(
+            refused.items[0]
+                .error
+                .as_deref()
+                .unwrap_or("")
+                .contains("protected"),
+            "unexpected refusal: {:?}",
+            refused.items[0].error
+        );
+        assert!(payload.join("payload.bin").exists());
     }
 }

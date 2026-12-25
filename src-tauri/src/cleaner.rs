@@ -213,13 +213,57 @@ if($out.Count -eq 0){ '' } else { $out | ConvertTo-Json -Compress -Depth 3 }
 fn scan_ram_cache() -> CleanerCategoryResult {
     let (total, available, cache) = winapi::memory_info();
     let mut result = empty_result("RamCache");
-    let physical_limit = total.saturating_sub(available);
-    result.bytes = cache.min(physical_limit.max(cache)).max(0);
+    let estimate = winapi::standby_bytes().unwrap_or_else(|| {
+        let physical_limit = total.saturating_sub(available);
+        cache.min(physical_limit.max(cache))
+    });
+    result.bytes = estimate;
     result.detail = format!(
         "Cached/standby memory estimate: {} · Available RAM: {}",
-        cache, available
+        estimate, available
     );
     result
+}
+
+/// Empties the Recycle Bin without reporting a false error when it is already
+/// empty or when Windows reports a failure after the bin has been emptied.
+/// The query and empty operations are parameters so this logic can be tested
+/// without touching the user's real Recycle Bin.
+fn clean_recycle_bin_with<Q, E>(mut query: Q, mut empty: E) -> CleanerCategoryResult
+where
+    Q: FnMut() -> (u64, u64),
+    E: FnMut() -> Result<(), String>,
+{
+    let mut result = empty_result("RecycleBin");
+    let (bytes_before, items_before) = query();
+    if items_before == 0 {
+        result.detail = "Recycle Bin is already empty".into();
+        return result;
+    }
+    let outcome = empty();
+    let (bytes_after, items_after) = query();
+    let freed = bytes_before.saturating_sub(bytes_after);
+    let removed = items_before.saturating_sub(items_after);
+    if let Err(error) = outcome {
+        // SHEmptyRecycleBinW can return E_UNEXPECTED (0x8000FFFF) even though
+        // the bin is (or ended up) empty; only report a failure when the bin
+        // verifiably still holds every item.
+        if removed == 0 && freed == 0 {
+            result.error = Some(error);
+            return result;
+        }
+    }
+    result.bytes = freed;
+    result.files = removed;
+    result.detail = format!(
+        "Emptied the Recycle Bin ({} items removed, {} remaining)",
+        removed, items_after
+    );
+    result
+}
+
+fn clean_recycle_bin() -> CleanerCategoryResult {
+    clean_recycle_bin_with(winapi::query_recycle_bin, winapi::empty_recycle_bin)
 }
 
 fn scan_one(key: &str, cancel: &AtomicBool) -> CleanerCategoryResult {
@@ -325,34 +369,24 @@ pub fn clean_cleaner_inner(
         let mut result = empty_result(&key);
         match key.as_str() {
             "RecycleBin" => {
-                let (bytes, items) = winapi::query_recycle_bin();
-                match winapi::empty_recycle_bin() {
-                    Ok(()) => {
-                        result.bytes = bytes;
-                        result.files = items;
-                        result.detail = format!("Emptied the Recycle Bin ({} items)", items);
-                        messages.push(format!("Recycle Bin emptied: {} bytes", bytes));
-                    }
-                    Err(e) => {
-                        result.error = Some(e);
-                    }
+                let cleaned = clean_recycle_bin();
+                if cleaned.error.is_none() && cleaned.files > 0 {
+                    messages.push(format!("Recycle Bin emptied: {} bytes", cleaned.bytes));
                 }
+                result = cleaned;
             }
-            "RamCache" => {
-                let (_, avail_before, _) = winapi::memory_info();
-                match winapi::purge_standby() {
-                    Ok(()) => {
-                        let (_, avail_after, _) = winapi::memory_info();
-                        let released = avail_after.saturating_sub(avail_before);
-                        result.bytes = released;
-                        result.detail = format!("Standby memory released: {} bytes", released);
+            "RamCache" => match winapi::purge_standby() {
+                Ok(released) => {
+                    result.bytes = released;
+                    result.detail = format!("Standby memory released: {} bytes", released);
+                    if released > 0 {
                         messages.push(format!("Standby memory released: {} bytes", released));
                     }
-                    Err(e) => {
-                        result.error = Some(e);
-                    }
                 }
-            }
+                Err(e) => {
+                    result.error = Some(e);
+                }
+            },
             "BrokenShortcuts" => {
                 let mut removed = 0u64;
                 let mut bytes = 0u64;
@@ -430,4 +464,75 @@ pub fn clean_cleaner_inner(
 /// Removes Polar's own temporary working files safely on start (not used for user data).
 pub fn ensure_app_dirs() {
     let _ = fs::create_dir_all(app_data_dir());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn already_empty_recycle_bin_is_not_an_error_and_does_not_call_empty() {
+        let mut called = false;
+        let result = clean_recycle_bin_with(
+            || (0, 0),
+            || {
+                called = true;
+                Err("Windows could not empty the Recycle Bin (0x8000FFFF).".into())
+            },
+        );
+        assert!(!called);
+        assert!(result.error.is_none());
+        assert_eq!(result.files, 0);
+        assert_eq!(result.bytes, 0);
+    }
+
+    #[test]
+    fn unexpected_empty_result_after_bin_was_emptied_is_success() {
+        let queries = [(1000u64, 3u64), (0, 0)];
+        let mut index = 0;
+        let result = clean_recycle_bin_with(
+            || {
+                let value = queries[index.min(queries.len() - 1)];
+                index += 1;
+                value
+            },
+            || Err("Windows could not empty the Recycle Bin (0x8000FFFF).".into()),
+        );
+        assert!(result.error.is_none());
+        assert_eq!(result.files, 3);
+        assert_eq!(result.bytes, 1000);
+        assert!(result.detail.contains("3 items removed"));
+    }
+
+    #[test]
+    fn recycle_bin_failure_with_items_still_present_is_reported() {
+        let result = clean_recycle_bin_with(
+            || (1000, 3),
+            || Err("Windows could not empty the Recycle Bin (0x8000FFFF).".into()),
+        );
+        assert_eq!(
+            result.error.as_deref(),
+            Some("Windows could not empty the Recycle Bin (0x8000FFFF).")
+        );
+        assert_eq!(result.files, 0);
+        assert_eq!(result.bytes, 0);
+    }
+
+    #[test]
+    fn partial_recycle_bin_removal_counts_freed_bytes_without_error() {
+        let queries = [(1000u64, 3u64), (400, 1)];
+        let mut index = 0;
+        let result = clean_recycle_bin_with(
+            || {
+                let value = queries[index.min(queries.len() - 1)];
+                index += 1;
+                value
+            },
+            || Err("partial failure".into()),
+        );
+        assert!(result.error.is_none());
+        assert_eq!(result.files, 2);
+        assert_eq!(result.bytes, 600);
+        assert!(result.detail.contains("1 remaining"));
+    }
 }

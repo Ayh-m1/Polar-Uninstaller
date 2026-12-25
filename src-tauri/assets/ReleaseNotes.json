@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.2.6",
+    "en": [
+      "Fixes: Quick Cleaner now releases Windows standby memory (RAM cache) correctly by enabling the right system privilege, so RAM cache cleaning works in Quick Clean and reports the memory actually released.",
+      "Fixes: Quick Cleaner no longer shows a false Recycle Bin error (0x8000FFFF) when the Recycle Bin is already empty or was emptied successfully.",
+      "Fixes: Uninstalling Microsoft Store apps no longer lists the protected WindowsApps package folder as a leftover or fails with an “Access is denied” cleanup error, and removal verification now checks the exact package registration.",
+      "Improvements: The Setup installer now displays the Polar Uninstaller logo in the installer icon, welcome and finish sidebar, page headers and uninstaller."
+    ],
+    "ar": [
+      "إصلاحات: يحرّر التنظيف السريع الآن ذاكرة الاستعداد (كاش الرام) في ويندوز بشكل صحيح عبر تفعيل صلاحية النظام المناسبة، فأصبح تنظيف كاش الرام يعمل في التنظيف السريع ويعرض الذاكرة المحرَّرة فعليًا.",
+      "إصلاحات: لم يعد التنظيف السريع يعرض رسالة خطأ كاذبة عن سلة المحذوفات (0x8000FFFF) عندما تكون سلة المحذوفات فارغة بالفعل أو تم إفراغها بنجاح.",
+      "إصلاحات: لم يعد إلغاء تثبيت تطبيقات Microsoft Store يعرض مجلد الحزمة المحمي في WindowsApps كعنصر متبقٍ أو يفشل بخطأ «Access is denied» أثناء التنظيف، وأصبح التحقق من الإزالة يفحص تسجيل الحزمة الدقيق.",
+      "تحسينات: يعرض مثبّت Setup الآن شعار Polar Uninstaller في أيقونة المثبّت وصورة الترحيب والانتهاء وترويسات الصفحات وأداة إلغاء التثبيت."
+    ]
+  },
+  {
     "version": "1.2.5",
     "en": [
       "Fixes: Deep Uninstaller now runs registered uninstallers directly instead of through a command shell, so quoted paths with spaces or non-English names no longer fail with exit code 1; MSI install commands are converted to safe removal commands with the exact product target.",
