@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { api } from '../api';
 import { useApp } from '../context';
 import { formatBytes, formatDate } from '../format';
 import { Icon, PolarLogo } from '../icons';
 import { Modal, Spinner } from '../ui';
-import type { UpdateAsset, UpdateResult } from '../types';
+import type { UpdateAsset, UpdateProgress, UpdateResult } from '../types';
 
 function cleanInline(text: string): string {
   return text
@@ -105,19 +106,92 @@ function statusPill(result: UpdateResult | null, checking: boolean, t: (en: stri
 
 function pickPrimaryAsset(assets: UpdateAsset[]): UpdateAsset | null {
   if (assets.length === 0) return null;
-  const setup = assets.find((a) => /setup/i.test(a.name) && /\.exe$/i.test(a.name));
   const standalone = assets.find((a) => /^polaruninstaller\.exe$/i.test(a.name));
-  return setup ?? standalone ?? assets.find((a) => /\.exe$/i.test(a.name)) ?? assets[0];
+  const setup = assets.find((a) => /setup/i.test(a.name) && /\.exe$/i.test(a.name));
+  return standalone ?? setup ?? assets.find((a) => /\.exe$/i.test(a.name)) ?? assets[0];
+}
+
+function updateErrorText(raw: string, arabic: boolean): string {
+  const code = raw.trim();
+  const key = code.toLowerCase();
+  if (key.startsWith('download_failed') || key.startsWith('download_start_failed')) {
+    return arabic
+      ? 'تعذر تنزيل التحديث. تحقق من اتصالك بالإنترنت وحاول مجددًا.'
+      : 'Could not download the update. Check your internet connection and try again.';
+  }
+  if (key.startsWith('helper_exit_')) {
+    return arabic
+      ? 'توقف مساعد التحديث قبل تجهيز الاستبدال. لم يتغير أي ملف.'
+      : 'The update helper stopped before preparing the replacement. No files were changed.';
+  }
+  if (key.startsWith('helper_wait_failed') || key.startsWith('helper_start_failed')) {
+    return arabic
+      ? 'تعذر تشغيل مساعد التحديث. حاول مجددًا.'
+      : 'The update helper could not be started. Please try again.';
+  }
+  if (key.startsWith('curl') || key.startsWith('http_') || key === 'invalid_json') {
+    return arabic
+      ? 'تعذر الوصول إلى خدمة التحديث على GitHub. تحقق من اتصالك وحاول مجددًا.'
+      : 'The update service on GitHub could not be reached. Check your internet connection and try again.';
+  }
+  const messages: Record<string, [string, string]> = {
+    already_up_to_date: ['Polar Uninstaller is already up to date.', 'Polar Uninstaller محدّث بالفعل.'],
+    update_in_progress: ['An update is already in progress.', 'هناك تحديث قيد التنفيذ بالفعل.'],
+    not_published: ['This update is not published on GitHub.', 'هذا التحديث غير منشور على GitHub.'],
+    missing_checksum: ['The published update has no SHA-256 checksum.', 'لا يحتوي التحديث المنشور على بصمة SHA-256.'],
+    invalid_size: ['The published update size is invalid.', 'حجم التحديث المنشور غير صالح.'],
+    invalid_url: ['The update download link is not an official Polar release link.', 'رابط تنزيل التحديث ليس رابطًا رسميًا لإصدارات Polar.'],
+    invalid_version: ['The update version is invalid.', 'إصدار التحديث غير صالح.'],
+    insufficient_space: ['There is not enough free disk space to install the update.', 'لا توجد مساحة قرص كافية لتثبيت التحديث.'],
+    size_mismatch: ['The downloaded update size does not match the published file.', 'حجم التحديث المنزّل لا يطابق الملف المنشور.'],
+    checksum_mismatch: ['The downloaded update failed SHA-256 verification.', 'فشل التحقق من بصمة SHA-256 للتحديث المنزّل.'],
+    invalid_executable: ['The downloaded update is not a valid Polar Uninstaller executable.', 'التحديث المنزّل ليس ملف Polar Uninstaller صالحًا.'],
+    version_mismatch: ['The downloaded update version does not match this release.', 'إصدار التحديث المنزّل لا يطابق هذا الإصدار.'],
+    missing_update_file: ['The downloaded update file is missing.', 'ملف التحديث المنزّل مفقود.'],
+    missing_file: ['The update helper could not find the running application or the staged update.', 'تعذر على مساعد التحديث العثور على التطبيق قيد التشغيل أو التحديث المجهّز.'],
+    invalid_name: ['The update helper rejected a file name.', 'رفض مساعد التحديث اسم ملف.'],
+    same_path: ['The update source and target are the same file.', 'ملف التحديث المصدر والهدف هو الملف نفسه.'],
+    invalid_pid: ['The running application could not be identified for the update.', 'تعذر التعرف على التطبيق قيد التشغيل لإجراء التحديث.'],
+    invalid_checksum: ['The update checksum is not valid.', 'بصمة التحقق من التحديث غير صالحة.'],
+    invalid_pe: ['The downloaded update is not a valid Windows x64 application.', 'التحديث المنزّل ليس تطبيق Windows x64 صالحًا.'],
+    temp_dir_failed: ['The temporary update folder could not be created.', 'تعذر إنشاء مجلد التحديث المؤقت.'],
+    elevation_required: ['Administrator permission is required to replace the application.', 'يلزم تشغيل البرنامج بصلاحيات المسؤول لاستبدال التطبيق.'],
+    elevation_denied: ['Administrator permission was not granted.', 'لم يتم منح صلاحيات المسؤول.'],
+    access_denied: ['Windows denied access to the application file.', 'رفض Windows الوصول إلى ملف التطبيق.'],
+    replacement_failed: ['The old executable could not be replaced. No files were changed.', 'تعذر استبدال الملف التنفيذي القديم. لم يتغير أي ملف.'],
+    staged_checksum: ['The staged update failed verification.', 'فشل التحقق من التحديث المجهّز.'],
+    replacement_checksum: ['The replaced executable failed verification and was restored.', 'فشل التحقق من الملف التنفيذي المستبدل وتمت استعادته.'],
+    published_check_failed: ['GitHub could not be reached to verify the published update.', 'تعذر الوصول إلى GitHub للتحقق من التحديث المنشور.'],
+    published_mismatch: ['The update does not match the published GitHub file.', 'التحديث لا يطابق الملف المنشور على GitHub.'],
+    downgrade: ['The installed version is newer than this update.', 'الإصدار المثبت أحدث من هذا التحديث.'],
+    invalid_target: ['This copy of Polar Uninstaller cannot update itself automatically.', 'لا يمكن لهذه النسخة من Polar Uninstaller تحديث نفسها تلقائيًا.'],
+    invalid_source: ['The downloaded update file has an unexpected name.', 'اسم ملف التحديث المنزّل غير متوقع.'],
+    missing_source: ['The downloaded update file is missing.', 'ملف التحديث المنزّل مفقود.'],
+    missing_target: ['The running Polar Uninstaller file could not be found.', 'تعذر العثور على ملف Polar Uninstaller قيد التشغيل.'],
+    target_mismatch: ['The running application does not match the update target.', 'التطبيق قيد التشغيل لا يطابق هدف التحديث.'],
+    helper_timeout: ['The update helper did not respond in time. Try again.', 'لم يستجب مساعد التحديث في الوقت المحدد. حاول مجددًا.'],
+    helper_rejected: ['The update helper rejected the update. No files were changed.', 'رفض مساعد التحديث التحديث. لم يتغير أي ملف.'],
+    rate_or_access: ['GitHub is temporarily limiting update checks. Try again shortly.', 'يقيد GitHub فحوص التحديث مؤقتًا. حاول بعد قليل.'],
+  };
+  const entry = messages[key];
+  if (entry) return arabic ? entry[1] : entry[0];
+  return code;
 }
 
 export default function UpdateCenter({ onClose, onResult }: { onClose: () => void; onResult?: (result: UpdateResult) => void }) {
   const { t, ar, log, toast } = useApp();
   const [result, setResult] = useState<UpdateResult | null>(null);
   const [checking, setChecking] = useState(true);
+  const [installing, setInstalling] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
 
   const check = useCallback(
     async (announce = false) => {
       setChecking(true);
+      setInstallError(null);
+      setProgress(null);
       try {
         const next = await api.checkUpdate();
         setResult(next);
@@ -164,7 +238,7 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
         setChecking(false);
       }
     },
-    [log, toast, result?.currentVersion, onResult],
+    [log, toast, result?.currentVersion, onResult, t],
   );
 
   useEffect(() => {
@@ -172,28 +246,53 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    let unlisten: (() => void) | null = null;
+    listen<UpdateProgress>('update-progress', (event) => {
+      if (alive) setProgress(event.payload);
+    })
+      .then((fn) => {
+        if (alive) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
+
   const available = result?.status === 'available';
   const latest = result?.latestVersion;
   const primary = useMemo(() => pickPrimaryAsset(result?.assets ?? []), [result]);
+  const busy = checking || installing || finishing;
 
-  const openLink = async (url: string, label: string) => {
+  const startUpdate = useCallback(async () => {
+    if (!latest || installing || finishing) return;
+    setInstalling(true);
+    setFinishing(false);
+    setInstallError(null);
+    setProgress({ stage: 'preparing', downloaded: 0, total: null, percent: null });
+    log('INFO', `Self-update started: v${latest} (installed v${result?.currentVersion ?? 'unknown'}).`);
     try {
-      await api.openUrl(url);
-      log('INFO', `Opened update link: ${label}`);
+      await api.installUpdate(latest);
+      log('INFO', `Update v${latest} verified; replacing the old executable and restarting.`);
+      setProgress({ stage: 'restarting', downloaded: 0, total: null, percent: 100 });
+      setInstalling(false);
+      setFinishing(true);
+      window.setTimeout(() => {
+        api.quitApp().catch(() => undefined);
+      }, 900);
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), 'error');
+      const code = e instanceof Error ? e.message : String(e);
+      setInstalling(false);
+      setFinishing(false);
+      setInstallError(code);
+      log('WARNING', `Self-update failed: ${code}`);
+      toast(updateErrorText(code, ar), 'error');
     }
-  };
-
-  const downloadPrimary = () => {
-    if (primary) {
-      openLink(primary.url, primary.name);
-    } else if (result?.releaseUrl) {
-      openLink(result.releaseUrl, 'release page');
-    } else {
-      openLink('https://github.com/Ayh-m1/Polar-Uninstaller/releases', 'releases page');
-    }
-  };
+  }, [latest, installing, finishing, log, toast, ar, result?.currentVersion]);
 
   const heading = available
     ? t('Update Available', 'يتوفر تحديث جديد')
@@ -202,7 +301,7 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
       : t('Polar Update Center', 'مركز تحديث Polar');
 
   const subtitle = available
-    ? t('A new version of Polar Uninstaller is ready to install.', 'إصدار جديد من Polar Uninstaller جاهز للتثبيت.')
+    ? t('A new version of Polar Uninstaller is ready to install automatically.', 'إصدار جديد من Polar Uninstaller جاهز للتثبيت تلقائيًا.')
     : result?.status === 'up_to_date'
       ? t('You are using the newest published version.', 'أنت تستخدم أحدث إصدار منشور.')
       : result?.status === 'error'
@@ -217,6 +316,25 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
     return parts;
   }, [result, primary, ar]);
 
+  const installStage = progress?.stage ?? 'preparing';
+  const installPercent = progress?.percent ?? null;
+  const installStageText = (stage: string) => {
+    switch (stage) {
+      case 'preparing':
+        return t('Preparing the official update…', 'جارٍ تجهيز التحديث الرسمي…');
+      case 'downloading':
+        return t('Downloading the official standalone EXE from GitHub…', 'جارٍ تنزيل ملف EXE الرسمي المستقل من GitHub…');
+      case 'verifying':
+        return t('Checking size, version and SHA-256…', 'جارٍ التحقق من الحجم والإصدار وبصمة SHA-256…');
+      case 'launching':
+        return t('Preparing to replace the old executable and restart…', 'جارٍ تجهيز استبدال الملف التنفيذي القديم وإعادة التشغيل…');
+      case 'restarting':
+        return t('Update verified. Polar Uninstaller will restart to finish.', 'تم التحقق من التحديث. سيُعاد تشغيل Polar Uninstaller لإكمال التثبيت.');
+      default:
+        return t('Updating…', 'جارٍ التحديث…');
+    }
+  };
+
   const current = result?.currentVersion ?? '…';
 
   return (
@@ -225,28 +343,28 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
       subtitle={subtitle}
       icon="download"
       size="lg"
-      onClose={checking ? undefined : onClose}
-      dismissable={!checking}
+      onClose={busy ? undefined : onClose}
+      dismissable={!busy}
       footer={
         <>
-          <button className="btn btn-secondary" onClick={() => check(true)} disabled={checking}>
+          <button className="btn btn-secondary" onClick={() => check(true)} disabled={busy}>
             {checking ? <Spinner size={15} /> : <Icon name="refresh" size={15} />}
             <span>{t('Check again', 'افحص مجددًا')}</span>
           </button>
           <span className="grow" />
-          {result?.releaseUrl ? (
-            <button className="btn btn-secondary" onClick={() => openLink(result.releaseUrl!, 'release page')}>
-              <Icon name="external" size={15} />
-              <span>{t('Release page', 'صفحة الإصدار')}</span>
-            </button>
-          ) : null}
           {available ? (
-            <button className="btn btn-primary" onClick={downloadPrimary} disabled={checking}>
-              <Icon name="download" size={16} />
-              <span>{t('Download Update', 'تنزيل التحديث')}</span>
+            <button className="btn btn-primary" onClick={startUpdate} disabled={busy}>
+              {installing || finishing ? <Spinner size={16} /> : <Icon name="download" size={16} />}
+              <span>
+                {finishing
+                  ? t('Restarting…', 'جارٍ إعادة التشغيل…')
+                  : installing
+                    ? t('Updating…', 'جارٍ التحديث…')
+                    : t('Update Now', 'تحديث الآن')}
+              </span>
             </button>
           ) : (
-            <button className="btn btn-primary" onClick={onClose} disabled={checking}>{t('Close', 'إغلاق')}</button>
+            <button className="btn btn-primary" onClick={onClose} disabled={busy}>{t('Close', 'إغلاق')}</button>
           )}
         </>
       }
@@ -259,9 +377,15 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
             <strong>{t('Secure official updates from GitHub', 'تحديثات رسمية آمنة من GitHub')}</strong>
           </div>
         </div>
-        <span className={`update-pill ${available ? 'available' : result?.status === 'error' ? 'error' : ''}`}>
-          {checking && !result ? <Spinner size={13} /> : <Icon name={available ? 'download' : result?.status === 'error' ? 'warning' : 'check'} size={14} />}
-          <span>{statusPill(result, checking, t)}</span>
+        <span className={`update-pill ${available ? 'available' : result?.status === 'error' || installError ? 'error' : ''}`}>
+          {checking && !result ? <Spinner size={13} /> : installing || finishing ? <Spinner size={13} /> : <Icon name={available ? 'download' : result?.status === 'error' ? 'warning' : 'check'} size={14} />}
+          <span>
+            {finishing
+              ? t('Restarting', 'إعادة التشغيل')
+              : installing
+                ? t('Updating', 'جارٍ التحديث')
+                : statusPill(result, checking, t)}
+          </span>
         </span>
       </div>
 
@@ -319,34 +443,47 @@ export default function UpdateCenter({ onClose, onResult }: { onClose: () => voi
         )}
       </div>
 
-      {available && result ? (
-        <div className="update-assets">
-          <div className="update-assets-head">
-            <strong>{t('Official download files', 'ملفات التنزيل الرسمية')}</strong>
-            <span>{t('Opens in your browser from GitHub. Verify the published checksum before running.', 'تُفتح في متصفحك من GitHub. تحقق من البصمة المنشورة قبل التشغيل.')}</span>
+      {installing || finishing || installError ? (
+        <div className={`update-install-panel ${installError ? 'is-error' : ''}`}>
+          <div className="update-install-head">
+            <strong>
+              {installError
+                ? t('Update could not be installed', 'تعذر تثبيت التحديث')
+                : t('Self-update', 'التحديث الذاتي')}
+            </strong>
+            {!installError && installPercent !== null ? (
+              <span className="update-install-percent" dir="ltr">{installPercent}%</span>
+            ) : null}
           </div>
-          {result.assets.length === 0 ? (
-            <div className="update-asset-row muted">
-              <Icon name="info" size={16} />
-              <span className="mono" dir="ltr">{result.releaseUrl ?? ''}</span>
-              <button className="btn btn-secondary btn-sm" onClick={() => result.releaseUrl && openLink(result.releaseUrl, 'release page')}>
-                <Icon name="external" size={14} /><span>{t('Open release page', 'فتح صفحة الإصدار')}</span>
-              </button>
+          {installError ? (
+            <div className="update-error-box">
+              <Icon name="warning" size={20} />
+              <div>
+                <strong>{t('The update was not installed', 'لم يتم تثبيت التحديث')}</strong>
+                <span>{updateErrorText(installError, ar)}</span>
+              </div>
             </div>
           ) : (
-            result.assets.map((asset) => (
-              <div key={asset.name} className="update-asset-row">
-                <span className="update-asset-icon"><Icon name="download" size={16} /></span>
-                <div className="update-asset-info">
-                  <strong className="mono" dir="ltr">{asset.name}</strong>
-                  <span>{asset.size > 0 ? formatBytes(asset.size, ar) : t('Size not reported', 'الحجم غير مذكور')}</span>
-                </div>
-                <button className="btn btn-secondary btn-sm" onClick={() => openLink(asset.url, asset.name)}>
-                  <Icon name="external" size={14} />
-                  <span>{t('Download', 'تنزيل')}</span>
-                </button>
+            <>
+              <div
+                className="update-progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={installPercent ?? undefined}
+              >
+                <div
+                  className={`update-progress-fill ${installPercent === null ? 'indeterminate' : ''}`}
+                  style={installPercent !== null ? { width: `${installPercent}%` } : undefined}
+                />
               </div>
-            ))
+              <div className="update-install-meta">
+                <span>{installStageText(installStage)}</span>
+                {installStage === 'downloading' && progress?.total ? (
+                  <span dir="ltr">{formatBytes(progress.downloaded, ar)} / {formatBytes(progress.total, ar)}</span>
+                ) : null}
+              </div>
+            </>
           )}
         </div>
       ) : null}

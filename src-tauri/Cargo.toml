@@ -1,6 +1,6 @@
 [package]
 name = "polar-uninstaller-tauri"
-version = "1.2.4"
+version = "1.2.5"
 description = "Polar Uninstaller - remove apps with their leftovers, clean temporary files and browse disk usage"
 authors = ["Polar"]
 edition = "2024"

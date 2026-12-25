@@ -318,6 +318,13 @@ export interface UpdateResult {
   message: string | null;
 }
 
+export interface UpdateProgress {
+  stage: 'preparing' | 'downloading' | 'verifying' | 'launching' | 'restarting' | string;
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
+}
+
 export interface AppInfo {
   name: string;
   version: string;

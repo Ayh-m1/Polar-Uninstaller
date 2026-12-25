@@ -1,6 +1,6 @@
 [
   {
-    "version": "1.2.4",
+    "version": "1.2.5",
     "en": [
       "Fixes: Deep Uninstaller now runs registered uninstallers directly instead of through a command shell, so quoted paths with spaces or non-English names no longer fail with exit code 1; MSI install commands are converted to safe removal commands with the exact product target.",
       "Fixes: Leftover cleanup now checks both 32-bit and 64-bit registry views, finds duplicate uninstall registrations, application settings, App Paths entries and startup values, and protects shared system folders and registry keys. Removal is verified as soon as the uninstall registration disappears, with any remaining files listed as leftovers.",
@@ -9,7 +9,8 @@
       "Fixes: Removal checks for every launcher now use that launcher's own installation records, including Ubisoft install entries, EA registrations, the Battle.net Agent database, Rockstar and GOG per-game keys, Riot Client metadata, and all Epic manifests, launcher index and EGL v2 logs. Surviving game files are listed as leftovers, and only exact per-game launcher keys are cleaned.",
       "Improvements: Deep Uninstall now closes processes running from the installation folder automatically, runs the official uninstaller, verifies removal, removes remaining installation files except saves and personal settings, and automatically cleans eligible registry and shortcut leftovers with a .reg backup or Quarantine copy.",
       "New Features: When no usable official uninstaller exists, Deep Uninstall now performs verified direct removal for safe application folders, while games, Store packages and system, driver or security components keep their protected routes.",
-      "Improvements: Game detection is now evidence-based: Microsoft Store and Xbox games such as Roblox, Minecraft and osu! are listed under Games and use the Games action, while launchers, SDKs, editors, tools and regular Store apps stay under Programs."
+      "Improvements: Game detection is now evidence-based: Microsoft Store and Xbox games such as Roblox, Minecraft and osu! are listed under Games and use the Games action, while launchers, SDKs, editors, tools and regular Store apps stay under Programs.",
+      "Improvements: Polar Uninstaller now updates itself from inside the app: Update Center downloads the official standalone EXE from GitHub, verifies its size, version and SHA-256 digest, replaces the old executable with backup and rollback protection, and restarts automatically without opening a browser or a release page."
     ],
     "ar": [
       "إصلاحات: تشغّل الإزالة العميقة الآن أدوات الإزالة المسجلة مباشرة بدل تشغيلها عبر موجه أوامر، فلا تفشل المسارات المقتبسة التي تحتوي مسافات أو أسماء غير إنجليزية برمز الخروج 1؛ وتُحوَّل أوامر تثبيت MSI إلى أوامر إزالة آمنة تستهدف المنتج الصحيح.",
@@ -19,7 +20,8 @@
       "إصلاحات: تعتمد فحوص الإزالة لكل مشغّل الآن على سجلات التثبيت الخاصة به، بما فيها مدخلات تثبيت Ubisoft وتسجيلات EA وقاعدة بيانات Battle.net Agent ومفاتيح Rockstar وGOG لكل لعبة وبيانات Riot Client، وجميع بيانات Epic وفهرس المشغّل وسجلات EGL v2. وتُعرض ملفات اللعبة المتبقية كمخلفات، ولا تُنظَّف إلا مفاتيح المشغّل الدقيقة الخاصة باللعبة.",
       "تحسينات: تُغلق الإزالة العميقة الآن العمليات التي تعمل من مجلد التثبيت تلقائيًا، وتشغّل أداة الإزالة الرسمية، وتتحقق من الإزالة، وتحذف ملفات التثبيت المتبقية عدا الحفظ والإعدادات الشخصية، ثم تنظّف تلقائيًا البقايا المؤهلة من السجل والاختصارات مع نسخة احتياطية .reg أو نقلها إلى حجر Polar.",
       "ميزات جديدة: عند عدم توفر أداة إزالة رسمية صالحة، تنفّذ الإزالة العميقة الآن حذفًا مباشرًا متحققًا منه لمجلدات التطبيقات الآمنة، بينما تحتفظ الألعاب وحزم المتجر ومكوّنات النظام والتعريفات والأمان بمساراتها المحمية.",
-      "تحسينات: أصبح اكتشاف الألعاب قائمًا على الأدلة: تُدرج ألعاب Microsoft Store وXbox مثل Roblox وMinecraft وosu! ضمن الألعاب وتستخدم إجراء الألعاب، بينما تبقى المشغّلات وأدوات التطوير والمحررات والأدوات وتطبيقات المتجر العادية ضمن البرامج."
+      "تحسينات: أصبح اكتشاف الألعاب قائمًا على الأدلة: تُدرج ألعاب Microsoft Store وXbox مثل Roblox وMinecraft وosu! ضمن الألعاب وتستخدم إجراء الألعاب، بينما تبقى المشغّلات وأدوات التطوير والمحررات والأدوات وتطبيقات المتجر العادية ضمن البرامج.",
+      "تحسينات: أصبح Polar Uninstaller يحدّث نفسه من داخل التطبيق: ينزّل مركز التحديث ملف EXE الرسمي المستقل من GitHub، ويتحقق من حجمه وإصداره وبصمة SHA-256، ثم يستبدل الملف التنفيذي القديم مع نسخة احتياطية وحماية للتراجع، ويعيد التشغيل تلقائيًا دون فتح المتصفح أو صفحة الإصدار."
     ]
   },
   {

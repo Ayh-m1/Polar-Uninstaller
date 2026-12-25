@@ -522,81 +522,89 @@
   overflow-x: auto;
 }
 
-.update-assets {
-  border: 1px solid color-mix(in srgb, var(--border) 36%, transparent);
+.update-install-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
   border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.update-install-panel.is-error {
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+
+.update-install-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.update-install-head strong {
+  font-size: 0.82rem;
+}
+
+.update-install-panel.is-error .update-install-head strong {
+  color: var(--danger);
+}
+
+.update-install-percent {
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 48%, transparent);
   overflow: hidden;
 }
 
-.update-assets-head {
+.update-progress-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  min-width: 4px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent), var(--accent));
+  transition: width 180ms ease;
+}
+
+.update-progress-fill.indeterminate {
+  width: 38%;
+  min-width: 38%;
+  animation: update-progress-slide 1.15s ease-in-out infinite;
+}
+
+@keyframes update-progress-slide {
+  0% { inset-inline-start: -38%; }
+  100% { inset-inline-start: 100%; }
+}
+
+.update-install-meta {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 26%, transparent);
-  background: color-mix(in srgb, var(--bg) 28%, transparent);
-}
-
-.update-assets-head strong {
-  font-size: 0.8rem;
-}
-
-.update-assets-head span {
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   color: var(--dim);
-  font-size: 0.72rem;
+  font-size: 0.73rem;
   line-height: 1.5;
 }
 
-.update-asset-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 20%, transparent);
-}
-
-.update-asset-row:last-child {
-  border-bottom: 0;
-}
-
-.update-asset-row.muted {
-  color: var(--dim);
-}
-
-.update-asset-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.update-install-meta > span:last-child {
   flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
-.update-asset-info {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.update-asset-info strong {
-  font-size: 0.76rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-
-.update-asset-info span {
-  color: var(--dim);
-  font-size: 0.7rem;
-}
-
-.update-asset-row .btn {
-  flex-shrink: 0;
+.update-install-panel .update-error-box {
+  margin: 0;
 }
 
 /* ==========================================================================
@@ -1071,8 +1079,10 @@
   .shortcut-desc {
     text-align: start;
   }
-  .update-asset-row {
-    flex-wrap: wrap;
+  .update-install-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
 }
 

@@ -135,6 +135,8 @@ export const api = {
   getReleaseNotes: () => call<ReleaseNote[]>('get_release_notes'),
   getAppInfo: () => call<AppInfo>('get_app_info'),
   checkUpdate: () => call<UpdateResult>('check_update'),
+  installUpdate: (version: string) => call<void>('install_update', { version }),
+  quitApp: () => call<void>('quit_app'),
   openUrl: (url: string) => call<void>('open_url', { url }),
   submitFeedback: (category: string, message: string) =>
     call<void>('submit_feedback', { category, message }),

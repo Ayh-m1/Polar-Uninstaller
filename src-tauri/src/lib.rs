@@ -401,6 +401,30 @@ async fn check_update(app: AppHandle) -> Result<UpdateResult, String> {
 }
 
 #[tauri::command]
+async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    let emitter = app.clone();
+    blocking(app, move |_, _| {
+        update_helper::install_update(&version, |stage, downloaded, total, percent| {
+            let _ = emitter.emit(
+                "update-progress",
+                serde_json::json!({
+                    "stage": stage,
+                    "downloaded": downloaded,
+                    "total": total,
+                    "percent": percent,
+                }),
+            );
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
 async fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     blocking(app, move |_, _| misc::open_url_inner(&url)).await
 }
@@ -490,6 +514,8 @@ pub fn run() {
             get_release_notes,
             get_app_info,
             check_update,
+            install_update,
+            quit_app,
             open_url,
             submit_feedback
         ])
