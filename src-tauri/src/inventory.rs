@@ -17,7 +17,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
 use winreg::enums::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
 };
@@ -25,7 +24,8 @@ use winreg::RegKey;
 
 use crate::models::Program;
 use crate::state::{AppState, CachedInventory};
-use crate::util::{expand_env, fnv1a, run_powershell};
+use crate::util::{expand_env, fnv1a};
+use crate::winapi;
 
 // ---------------------------------------------------------------------------
 // Small registry helpers
@@ -305,39 +305,679 @@ fn resolve_location(name: &str, registered: &str, icon: &str, command: &str, app
     String::new()
 }
 
+// ---------------------------------------------------------------------------
+// Game classification
+// ---------------------------------------------------------------------------
+//
+// Classification is evidence based: real games (Store/Xbox titles included)
+// must not be mistaken for programs, and launchers, tools, editors, runtimes
+// and creator apps must not be mistaken for games.
+
+const NON_GAME_PRODUCT_TERMS: &[&str] = &[
+    "launcher",
+    "client",
+    "uninstaller",
+    "installer",
+    "updater",
+    "redistributable",
+    "runtime",
+    "framework",
+    "library",
+    "sdk",
+    "driver",
+    "overlay",
+    "benchmark",
+    "profiler",
+    "debugger",
+    "compiler",
+    "toolkit",
+    "tool",
+    "devkit",
+    "development kit",
+    "mod manager",
+    "mod organizer",
+    "modding",
+    "mod kit",
+    "mod tool",
+    "server",
+    "anti-cheat",
+    "anticheat",
+    "vanguard",
+    "studio",
+    "editor",
+    "creator",
+    "engine",
+    "game bar",
+    "gamebar",
+    "gameloop",
+    "game loop",
+    "gamemaker",
+    "game maker",
+    "gameready",
+    "game ready",
+    "gameinput",
+    "game input",
+    "game center",
+    "gaming services",
+    "gaming app",
+    "game overlay",
+    "gaming overlay",
+    "xbox insider",
+    "xbox accessories",
+    "xbox game bar",
+    "xbox console companion",
+    "controller",
+    "companion",
+    "social club",
+    "steam",
+    "steamvr",
+    "steamtools",
+    "origin",
+    "uplay",
+    "ea app",
+    "ea desktop",
+    "battle.net",
+    "gog galaxy",
+    "ubisoft connect",
+    "riot client",
+    "epic games launcher",
+    "rockstar games launcher",
+    "cheat engine",
+    "auto clicker",
+    "google play games",
+    "game pass",
+    "wallpaper engine",
+];
+
+/// Game publishers and studios. A product from one of these publishers is a
+/// game unless its own product name is a launcher, tool, SDK, editor, etc.
+const GAME_PUBLISHER_TERMS: &[&str] = &[
+    "roblox",
+    "mojang",
+    "microsoft studios",
+    "xbox game studios",
+    "xbox game publishing",
+    "playground games",
+    "turn 10",
+    "343 industries",
+    "halo studios",
+    "rare",
+    "the coalition",
+    "obsidian entertainment",
+    "inxile",
+    "undead labs",
+    "double fine",
+    "ninja theory",
+    "compulsion games",
+    "world's edge",
+    "bethesda",
+    "zenimax",
+    "id software",
+    "arkane",
+    "machinegames",
+    "tango gameworks",
+    "blizzard",
+    "activision",
+    "electronic arts",
+    "ea games",
+    "ea sports",
+    "motive studio",
+    "dice",
+    "bioware",
+    "maxis",
+    "popcap",
+    "ubisoft",
+    "rockstar",
+    "riot games",
+    "valve",
+    "epic games",
+    "bandai namco",
+    "square enix",
+    "2k",
+    "take-two",
+    "warner bros",
+    "sega",
+    "capcom",
+    "cd projekt",
+    "krafton",
+    "psyonix",
+    "respawn",
+    "digital extremes",
+    "grinding gear games",
+    "paradox",
+    "larian",
+    "fromsoftware",
+    "koei tecmo",
+    "atlus",
+    "devolver",
+    "team17",
+    "focus entertainment",
+    "thq nordic",
+    "deep silver",
+    "505 games",
+    "frontier developments",
+    "creative assembly",
+    "firaxis",
+    "supergiant games",
+    "klei entertainment",
+    "re-logic",
+    "chucklefish",
+    "innersloth",
+    "mediatonic",
+    "nexon",
+    "ncsoft",
+    "pearl abyss",
+    "daybreak game",
+    "hi-rez",
+    "wargaming",
+    "gaijin",
+    "gameloft",
+    "rovio",
+    "supercell",
+    "playrix",
+    "zynga",
+    "hoyoverse",
+    "mihoyo",
+    "wayforward",
+    "behaviour interactive",
+    "11 bit studios",
+    "techland",
+    "people can fly",
+    "gsc game world",
+    "bohemia interactive",
+    "rebellion",
+    "criterion",
+    "king",
+    "king.com",
+    "outfit7",
+    "scopely",
+    "niantic",
+    "ppy",
+];
+
+/// Game titles, franchises and casual game names. Matching is word based, so
+/// `prey` does not match `display` and `hades` does not match `shades`.
+const GAME_TITLE_TERMS: &[&str] = &[
+    "roblox",
+    "minecraft",
+    "osu",
+    "fortnite",
+    "valorant",
+    "league of legends",
+    "teamfight tactics",
+    "dota",
+    "counter-strike",
+    "overwatch",
+    "diablo",
+    "starcraft",
+    "warcraft",
+    "hearthstone",
+    "world of warcraft",
+    "heroes of the storm",
+    "apex legends",
+    "titanfall",
+    "battlefield",
+    "need for speed",
+    "the sims",
+    "mass effect",
+    "dragon age",
+    "plants vs. zombies",
+    "bejeweled",
+    "fifa",
+    "madden",
+    "ea sports",
+    "star wars",
+    "it takes two",
+    "unravel",
+    "a way out",
+    "skate",
+    "dead space",
+    "command & conquer",
+    "assassin's creed",
+    "far cry",
+    "rainbow six",
+    "splinter cell",
+    "ghost recon",
+    "watch dogs",
+    "for honor",
+    "prince of persia",
+    "rayman",
+    "just dance",
+    "trackmania",
+    "the division",
+    "the crew",
+    "riders republic",
+    "steep",
+    "skull and bones",
+    "brawlhalla",
+    "anno",
+    "settlers",
+    "might and magic",
+    "might & magic",
+    "mario + rabbids",
+    "valiant hearts",
+    "child of light",
+    "beyond good and evil",
+    "xdefiant",
+    "star wars outlaws",
+    "sea of thieves",
+    "forza",
+    "halo",
+    "gears",
+    "age of empires",
+    "age of mythology",
+    "flight simulator",
+    "state of decay",
+    "grounded",
+    "psychonauts",
+    "hellblade",
+    "ori and the",
+    "starfield",
+    "hi-fi rush",
+    "redfall",
+    "avowed",
+    "south of midnight",
+    "perfect dark",
+    "killer instinct",
+    "crackdown",
+    "sunset overdrive",
+    "quantum break",
+    "the elder scrolls",
+    "elder scrolls",
+    "skyrim",
+    "fallout",
+    "doom",
+    "wolfenstein",
+    "quake",
+    "dishonored",
+    "prey",
+    "deathloop",
+    "ghostwire",
+    "the evil within",
+    "witcher",
+    "cyberpunk",
+    "thronebreaker",
+    "gwent",
+    "grand theft auto",
+    "red dead",
+    "max payne",
+    "mafia",
+    "saints row",
+    "sleeping dogs",
+    "just cause",
+    "borderlands",
+    "bioshock",
+    "metro exodus",
+    "stalker",
+    "crysis",
+    "destiny 2",
+    "path of exile",
+    "warframe",
+    "guild wars",
+    "elder scrolls online",
+    "final fantasy",
+    "black desert",
+    "lost ark",
+    "new world",
+    "throne and liberty",
+    "runescape",
+    "albion online",
+    "eve online",
+    "world of tanks",
+    "world of warships",
+    "world of warplanes",
+    "war thunder",
+    "crossout",
+    "enlisted",
+    "warface",
+    "escape from tarkov",
+    "hunt showdown",
+    "dead by daylight",
+    "outlast",
+    "phasmophobia",
+    "lethal company",
+    "helldivers",
+    "deep rock galactic",
+    "left 4 dead",
+    "back 4 blood",
+    "killing floor",
+    "payday",
+    "resident evil",
+    "monster hunter",
+    "street fighter",
+    "devil may cry",
+    "mega man",
+    "ace attorney",
+    "dragon's dogma",
+    "tekken",
+    "soulcalibur",
+    "pac-man",
+    "little nightmares",
+    "nioh",
+    "ninja gaiden",
+    "dead or alive",
+    "sword art online",
+    "naruto",
+    "dragon ball",
+    "one piece",
+    "dragon quest",
+    "kingdom hearts",
+    "nier",
+    "octopath",
+    "persona 3",
+    "persona 4",
+    "persona 5",
+    "sonic",
+    "yakuza",
+    "like a dragon",
+    "total war",
+    "football manager",
+    "two point",
+    "alien isolation",
+    "company of heroes",
+    "tomb raider",
+    "hitman",
+    "solitaire",
+    "mahjong",
+    "minesweeper",
+    "sudoku",
+    "jigsaw",
+    "wordament",
+    "bingo",
+    "crossword",
+    "chess",
+    "checkers",
+    "backgammon",
+    "monopoly",
+    "scrabble",
+    "trivia",
+    "candy crush",
+    "among us",
+    "fall guys",
+    "call of duty",
+    "crash bandicoot",
+    "spyro",
+    "tony hawk",
+    "mortal kombat",
+    "injustice",
+    "batman",
+    "lego",
+    "hogwarts",
+    "harry potter",
+    "middle-earth",
+    "shadow of mordor",
+    "shadow of war",
+    "dying light",
+    "dead island",
+    "mad max",
+    "genshin",
+    "honkai",
+    "zenless",
+    "wuthering waves",
+    "tower of fantasy",
+    "punishing gray",
+    "arknights",
+    "azur lane",
+    "granblue",
+    "blue archive",
+    "infinity nikki",
+    "love and deepspace",
+    "life makeover",
+    "stardew valley",
+    "hollow knight",
+    "hades",
+    "dead cells",
+    "slay the spire",
+    "balatro",
+    "cuphead",
+    "celeste",
+    "terraria",
+    "starbound",
+    "subnautica",
+    "outer wilds",
+    "vampire survivors",
+    "risk of rain",
+    "valheim",
+    "7 days to die",
+    "project zomboid",
+    "rimworld",
+    "factorio",
+    "satisfactory",
+    "kerbal",
+    "prison architect",
+    "cities skylines",
+    "surviving mars",
+    "stellaris",
+    "crusader kings",
+    "europa universalis",
+    "hearts of iron",
+    "battle brothers",
+    "slime rancher",
+    "rocket league",
+    "jujutsu kaisen",
+    "demon slayer",
+    "my hero academia",
+    "attack on titan",
+    "asphalt",
+    "angry birds",
+    "talking tom",
+    "subway surfers",
+    "clash of clans",
+    "clash royale",
+    "brawl stars",
+    "hay day",
+    "gardenscapes",
+    "homescapes",
+    "fishdom",
+    "township",
+    "monopoly go",
+    "words with friends",
+    "fruit ninja",
+    "jetpack joyride",
+    "geometry dash",
+    "temple run",
+    "hill climb racing",
+    "8 ball pool",
+    "bubble shooter",
+    "zuma",
+    "peggle",
+    "flappy",
+    "super meat boy",
+    "binding of isaac",
+    "enter the gungeon",
+    "darkest dungeon",
+    "microsoft flight",
+    "microsoft solitaire",
+    "microsoft mahjong",
+    "microsoft minesweeper",
+    "microsoft sudoku",
+    "microsoft jigsaw",
+    "microsoft bingo",
+    "microsoft ultimate word",
+];
+
+/// A Store package is never a game when its identity or display name points
+/// at a creator tool, editor, helper, service or companion app. Unlike regular
+/// programs, `launcher` is not listed here because Store game launchers such
+/// as the Minecraft Launcher belong to their game.
+const STORE_GAME_ANTI_TERMS: &[&str] = &[
+    "studio",
+    "creator",
+    "editor",
+    "sdk",
+    "runtime",
+    "redistributable",
+    "driver",
+    "helper",
+    "server",
+    "uninstaller",
+    "installer",
+    "toolkit",
+    "benchmark",
+    "profiler",
+    "debugger",
+    "compiler",
+    "mod manager",
+    "mod organizer",
+    "anti-cheat",
+    "anticheat",
+    "game bar",
+    "gamebar",
+    "overlay",
+    "companion",
+    "controller",
+    "accessories",
+    "insider",
+    "gaming services",
+    "gaming app",
+    "xbox app",
+    "xbox game bar",
+    "xbox insider",
+    "xbox console companion",
+    "gaming overlay",
+    "game overlay",
+    "gamemaker",
+    "game maker",
+    "pc manager",
+    "media player",
+];
+
+/// Splits a name, publisher or package identity into lowercase words.
+/// CamelCase, letter/digit transitions and punctuation are separators so
+/// `RobloxGDK`, `Horizon5`, `Battle.net` and `osu!` all yield usable words.
+fn normalized_words(value: &str) -> Vec<String> {
+    let chars: Vec<char> = value.chars().collect();
+    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for (index, &ch) in chars.iter().enumerate() {
+        if !ch.is_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if !current.is_empty() {
+            let previous = chars[index - 1];
+            let next = chars.get(index + 1).copied();
+            let camel = ch.is_uppercase()
+                && (previous.is_lowercase()
+                    || previous.is_ascii_digit()
+                    || (previous.is_uppercase() && next.map_or(false, |n| n.is_lowercase())));
+            let digit_boundary = (ch.is_ascii_digit() && previous.is_ascii_alphabetic())
+                || (ch.is_alphabetic() && previous.is_ascii_digit());
+            if camel || digit_boundary {
+                words.push(std::mem::take(&mut current));
+            }
+        }
+        current.extend(ch.to_lowercase());
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
+/// Matches a keyword when its words appear consecutively. Joined spellings
+/// match too (`sea of thieves` matches `SeaofThieves`), while unrelated
+/// substrings never match (`prey` never matches `display`).
+fn words_contain_keyword(words: &[String], keyword: &str) -> bool {
+    let key = normalized_words(keyword);
+    if key.is_empty() || words.is_empty() {
+        return false;
+    }
+    let compact: String = key.concat();
+    for start in 0..words.len() {
+        let mut joined = String::new();
+        for word in &words[start..] {
+            joined.push_str(word);
+            if joined.len() > compact.len() {
+                break;
+            }
+            if joined == compact {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn has_keyword(words: &[String], keywords: &[&str]) -> bool {
+    keywords
+        .iter()
+        .any(|keyword| words_contain_keyword(words, keyword))
+}
+
 fn is_game_name(name: &str, publisher: &str) -> bool {
-    let n = name.to_lowercase();
-    let p = publisher.to_lowercase();
-    let game_publishers = [
-        "entertainment",
-        "games",
-        "game studios",
-        "ubisoft",
-        "electronic arts",
-        "ea games",
-        "rockstar",
-        "blizzard",
-        "riot games",
-        "valve",
-        "epic games",
-        "bandai namco",
-        "square enix",
-        "2k",
-        "warner bros",
-        "xbox game studios",
-        "playstation",
-        "bethesda",
-        "sega",
-        "capcom",
-        "cd projekt",
-        "krafton",
-        "tencent",
-        "riot",
-    ];
-    game_publishers.iter().any(|token| p.contains(token))
-        || n.contains("game")
-        || n.contains("steam")
-        || n.contains("launcher")
+    let name_words = normalized_words(name);
+    if name_words.is_empty() {
+        return false;
+    }
+    // Products such as launchers, editors, SDKs and runtimes stay programs even
+    // when a game publisher makes them.
+    if has_keyword(&name_words, NON_GAME_PRODUCT_TERMS) {
+        return false;
+    }
+    let publisher_words = normalized_words(publisher);
+    if has_keyword(&publisher_words, GAME_PUBLISHER_TERMS) {
+        return true;
+    }
+    if has_keyword(&name_words, GAME_TITLE_TERMS) {
+        return true;
+    }
+    has_keyword(&name_words, &["game", "games"])
+}
+
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    let hay = haystack.as_bytes();
+    let pin = needle.as_bytes();
+    !pin.is_empty() && hay.len() >= pin.len() && hay.windows(pin.len()).any(|w| w.eq_ignore_ascii_case(pin))
+}
+
+/// GDK/Xbox packages ship a MicrosoftGame.config XML file with a `<Game>`
+/// root. Its presence is a strong, non-name-based game signal.
+fn store_has_gdk_game_config(root: &str) -> bool {
+    for name in ["MicrosoftGame.config", "MicrosoftGame.Config"] {
+        let path = Path::new(root).join(name);
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.len() > 256 * 1024 {
+            continue;
+        }
+        let Ok(raw) = fs::read(&path) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&raw);
+        if text.contains("<Game") {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_store_game(identity: &str, name: &str, publisher: &str, manifest: &str, root: &str) -> bool {
+    let identity_words = normalized_words(identity);
+    let name_words = normalized_words(name);
+    if has_keyword(&identity_words, STORE_GAME_ANTI_TERMS)
+        || has_keyword(&name_words, STORE_GAME_ANTI_TERMS)
+    {
+        return false;
+    }
+    let publisher_words = normalized_words(publisher);
+    if has_keyword(&publisher_words, GAME_PUBLISHER_TERMS) {
+        return true;
+    }
+    if has_keyword(&identity_words, GAME_TITLE_TERMS) || has_keyword(&name_words, GAME_TITLE_TERMS) {
+        return true;
+    }
+    if has_keyword(&name_words, &["game", "games"]) {
+        return true;
+    }
+    // Xbox Live protocol declarations (ms-xbl-*) are only used by games.
+    if contains_ascii_case_insensitive(manifest, "ms-xbl-") {
+        return true;
+    }
+    store_has_gdk_game_config(root)
 }
 
 // ---------------------------------------------------------------------------
@@ -374,6 +1014,34 @@ fn read_app_paths(base: &RegKey, flags: u32) -> HashMap<String, String> {
     map
 }
 
+/// True only for an `msiexec` install/package command. Arbitrary vendor
+/// executables registered as ModifyPath launch repair/settings UI and must
+/// never be treated as an uninstall command.
+fn is_msi_install_command(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains(['\r', '\n', '\0']) {
+        return false;
+    }
+    let expanded = expand_env(trimmed);
+    let Some(parts) = winapi::split_command_line(&expanded) else {
+        return false;
+    };
+    let Some(first) = parts.first() else {
+        return false;
+    };
+    let name = Path::new(first.trim_matches('"'))
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if name != "msiexec.exe" && name != "msiexec" {
+        return false;
+    }
+    parts.iter().skip(1).any(|argument| {
+        let lower = argument.to_ascii_lowercase();
+        lower == "/i" || lower == "/package" || lower.starts_with("/i") || lower.starts_with("/package")
+    })
+}
+
 fn scan_registry_view(
     hkey: winreg::HKEY,
     hive_name: &str,
@@ -399,12 +1067,30 @@ fn scan_registry_view(
         let uninstall_string = reg_string(&key, "UninstallString");
         let quiet_string = reg_string(&key, "QuietUninstallString");
         let modify_string = reg_string(&key, "ModifyPath");
-        let command_raw = if !uninstall_string.is_empty() {
+        let windows_installer = reg_u32(&key, "WindowsInstaller") == Some(1);
+        // Mirror WPF UninstallCommandService.ResolveRegistered: the raw
+        // UninstallString is authoritative, QuietUninstallString is the first
+        // fallback, and ModifyPath is usable only when it is an MSI install
+        // command that can be converted to an exact /X removal. A Windows
+        // Installer product GUID supplies the official MSI route when no
+        // usable command was registered.
+        let effective_command = if !uninstall_string.trim().is_empty() {
             uninstall_string.clone()
-        } else if !quiet_string.is_empty() {
+        } else if !quiet_string.trim().is_empty() {
             quiet_string.clone()
-        } else {
+        } else if is_msi_install_command(&modify_string) {
             modify_string.clone()
+        } else if windows_installer {
+            crate::uninstall::normalized_guid(&key_name)
+                .map(|guid| format!("msiexec.exe /X {}", guid))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let command_raw = if effective_command.trim().is_empty() {
+            uninstall_string.clone()
+        } else {
+            effective_command.clone()
         };
         let publisher = reg_string(&key, "Publisher");
         let version = reg_string(&key, "DisplayVersion");
@@ -448,7 +1134,7 @@ fn scan_registry_view(
 
         let lower_cmd = uninstall_string.to_lowercase();
         let lower_key = key_name.to_lowercase();
-        let identifier = {
+        let mut identifier = {
             // Steam App <id> or steam://uninstall/<id>
             let mut found = String::new();
             let hay = format!("{} {}", lower_key, lower_cmd);
@@ -466,6 +1152,20 @@ fn scan_registry_view(
             }
             found
         };
+        if identifier.is_empty() {
+            let identity_location = if location.is_empty() {
+                normalize_registered_location(&registered_location)
+            } else {
+                location.clone()
+            };
+            identifier = crate::launchers::identifier_for_registration(
+                &name,
+                &key_name,
+                &publisher,
+                &identity_location,
+                &effective_command,
+            );
+        }
 
         let registry_key = format!("{}\\{}\\{}", hive_name, UNINSTALL_SUBKEY, key_name);
         let mut program = Program::empty(&name);
@@ -505,11 +1205,8 @@ fn scan_registry_view(
         program.registry_key = registry_key;
         program.registry_subkey = key_name.clone();
         program.is_game = is_game_name(&name, &publisher);
-        program.uninstall = uninstall_string;
+        program.uninstall = effective_command;
         program.quiet_uninstall = quiet_string;
-        if program.uninstall.is_empty() {
-            program.uninstall = modify_string;
-        }
         program.icon_candidates = icons;
         program.publisher = display_name_without_versions(&program.publisher);
         out.push(program);
@@ -873,6 +1570,7 @@ fn read_store_package(full_name: &str, root: &str, registry_name: &str) -> Optio
         }
     }
 
+    let is_game = is_store_game(&identity_name, &name, &publisher, &text, root_trimmed);
     let mut program = Program::empty(&name);
     program.id = format!("{:016x}", fnv1a(&format!("store|{}", full_name.to_lowercase())));
     program.publisher = publisher;
@@ -885,7 +1583,7 @@ fn read_store_package(full_name: &str, root: &str, registry_name: &str) -> Optio
     program.package_full_name = full_name.to_string();
     program.package_family = family;
     program.registry_subkey = identity_name;
-    program.is_game = is_game_name(&program.name, &program.publisher);
+    program.is_game = is_game;
     Some(program)
 }
 
@@ -1126,94 +1824,48 @@ fn scan_steam_games() -> Vec<Program> {
     out
 }
 
-fn scan_epic_games() -> Vec<Program> {
-    let manifests = match std::env::var_os("ProgramData") {
-        Some(v) => PathBuf::from(v).join(r"Epic\EpicGamesLauncher\Data\Manifests"),
-        None => return Vec::new(),
-    };
-    let Ok(entries) = fs::read_dir(&manifests) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().map(|e| e.to_string_lossy().to_lowercase()) != Some("item".into()) {
-            continue;
+fn encode_uri_component(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        let ch = *byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '~') {
+            out.push(ch);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
         }
-        let Ok(raw) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let name = value
-            .get("DisplayName")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let app_name = value
-            .get("AppName")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let location = value
-            .get("InstallLocation")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if name.is_empty() || location.is_empty() || !Path::new(&location).exists() {
-            continue;
-        }
-        let size_bytes = value
-            .get("InstallSize")
-            .and_then(|v| v.as_u64())
-            .or_else(|| {
-                value
-                    .get("InstallSize")
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| s.parse().ok())
-            });
-        let mut program = Program::empty(&name);
-        program.id = format!(
-            "{:016x}",
-            fnv1a(&format!(
-                "epic|{}",
-                if app_name.is_empty() { &name } else { &app_name }
-            ))
-        );
-        program.publisher = "Epic Games".into();
-        program.location = normalize_registered_location(&location);
-        program.size_bytes = size_bytes;
-        program.size_kb = size_bytes.map(|b| b / 1024);
-        program.source = "Epic Games".into();
-        program.identifier = format!("epic:{}", if app_name.is_empty() { &name } else { &app_name });
-        program.app_id = app_name.clone();
-        let launch_exe = value
-            .get("LaunchExecutable")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .replace('/', "\\");
-        if !launch_exe.is_empty() {
-            let candidate = Path::new(&program.location).join(&launch_exe);
-            if candidate.is_file() {
-                program
-                    .icon_candidates
-                    .push(candidate.to_string_lossy().to_string());
-            }
-        }
-        program.uninstall = format!(
-            "com.epicgames.launcher://apps/{}?action=uninstall",
-            app_name
-        );
-        program.is_game = true;
-        program.is_launcher_game = true;
-        out.push(program);
     }
     out
+}
+
+/// Epic's launcher protocol expects the manifest's full identity
+/// (`namespace:catalogItemId:appName`) for modern (EGL v2) installs; keep a
+/// single-name fallback for older manifests that only carry an AppName.
+pub(crate) fn epic_uninstall_uri(
+    app_name: &str,
+    display_name: &str,
+    namespace: &str,
+    catalog_item: &str,
+) -> String {
+    let app = app_name.trim();
+    let namespace = namespace.trim();
+    let catalog_item = catalog_item.trim();
+    if !app.is_empty() && !namespace.is_empty() && !catalog_item.is_empty() {
+        return format!(
+            "com.epicgames.launcher://apps/{}:{}:{}?action=uninstall",
+            encode_uri_component(namespace),
+            encode_uri_component(catalog_item),
+            encode_uri_component(app)
+        );
+    }
+    let fallback = if app.is_empty() { display_name.trim() } else { app };
+    format!(
+        "com.epicgames.launcher://apps/{}?action=uninstall",
+        encode_uri_component(fallback)
+    )
+}
+
+fn scan_epic_games() -> Vec<Program> {
+    crate::launchers::scan_epic_games()
 }
 
 // ---------------------------------------------------------------------------
@@ -1566,22 +2218,25 @@ pub fn scan_inventory_inner(state: &AppState, force: bool) -> Vec<Program> {
         }
     }
     // The Windows registry, Store packages and launchers can be read in parallel.
-    let (windows, store, steam, epic) = std::thread::scope(|scope| {
+    let (windows, store, steam, epic, launchers) = std::thread::scope(|scope| {
         let windows = scope.spawn(scan_registry_programs);
         let store = scope.spawn(scan_store_programs);
         let steam = scope.spawn(scan_steam_games);
         let epic = scope.spawn(scan_epic_games);
+        let launchers = scope.spawn(crate::launchers::scan_launcher_games);
         (
             windows.join().unwrap_or_default(),
             store.join().unwrap_or_default(),
             steam.join().unwrap_or_default(),
             epic.join().unwrap_or_default(),
+            launchers.join().unwrap_or_default(),
         )
     });
     let mut records: Vec<Program> = windows;
     records.extend(store);
     records.extend(steam);
     records.extend(epic);
+    records.extend(launchers);
     let merged = merge_inventory(records);
     if let Ok(mut guard) = state.inventory.lock() {
         *guard = Some(CachedInventory {
@@ -1605,4 +2260,295 @@ pub fn find_program(state: &AppState, id: &str) -> Option<Program> {
     scan_inventory_inner(state, true)
         .into_iter()
         .find(|p| p.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launcher_rows_merge_with_their_windows_registration_and_keep_native_command() {
+        let location = std::env::temp_dir().join(format!(
+            "Polar Inventory Merge Fixture {}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&location).unwrap();
+        let location_text = location.to_string_lossy().to_string();
+        let command = r#""C:\Games\Polar Merge\unins000.exe" /SILENT"#;
+
+        let mut registration = Program::empty("Polar Merge Fixture");
+        registration.source = "Windows".into();
+        registration.publisher = "Ubisoft".into();
+        registration.location = location_text.clone();
+        registration.registry_key =
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Uplay Install 12345".into();
+        registration.identifier = "ubisoft:12345".into();
+        registration.uninstall = command.into();
+        registration.is_game = true;
+
+        let mut launcher = Program::empty("Polar Merge Fixture");
+        launcher.source = "Ubisoft".into();
+        launcher.publisher = "Ubisoft".into();
+        launcher.location = location_text.clone();
+        launcher.identifier = "ubisoft:12345".into();
+        launcher.is_game = true;
+        launcher.is_launcher_game = true;
+
+        for records in [
+            vec![registration.clone(), launcher.clone()],
+            vec![launcher.clone(), registration.clone()],
+        ] {
+            let merged = merge_inventory(records);
+            assert_eq!(merged.len(), 1);
+            let row = &merged[0];
+            assert_eq!(row.source, "Ubisoft");
+            assert_eq!(row.identifier, "ubisoft:12345");
+            assert_eq!(row.uninstall, command);
+            assert_eq!(row.location, location_text);
+            assert!(row.is_launcher_game);
+            assert!(row.registry_key.ends_with("Uplay Install 12345"));
+        }
+
+        // Another product from the same launcher stays a separate row.
+        let mut other = launcher;
+        other.name = "Polar Other Fixture".into();
+        other.identifier = "ubisoft:67890".into();
+        other.location = r"C:\Games\Polar Other Fixture".into();
+        let merged = merge_inventory(vec![registration, other]);
+        assert_eq!(merged.len(), 2, "different launcher products must not merge");
+        let _ = std::fs::remove_dir_all(&location);
+    }
+
+    fn store_fixture(
+        root: &Path,
+        folder: &str,
+        identity: &str,
+        version: &str,
+        display_name: &str,
+        publisher: &str,
+        extension: &str,
+        gdk_game: bool,
+    ) -> PathBuf {
+        let dir = root.join(folder);
+        std::fs::create_dir_all(dir.join("Assets")).unwrap();
+        std::fs::write(dir.join("Assets").join("logo.png"), b"fixture-icon").unwrap();
+        let manifest = format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+             <Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\" \
+             xmlns:uap=\"http://schemas.microsoft.com/appx/manifest/uap/windows10\">\
+             <Identity Name=\"{identity}\" Version=\"{version}\" Publisher=\"CN=PolarFixture\" />\
+             <Properties>\
+             <DisplayName>{display_name}</DisplayName>\
+             <PublisherDisplayName>{publisher}</PublisherDisplayName>\
+             <Logo>Assets\\logo.png</Logo>\
+             </Properties>\
+             <Applications>\
+             <Application Id=\"App\" Executable=\"app.exe\" EntryPoint=\"Windows.FullTrustApplication\">\
+             <uap:VisualElements DisplayName=\"{display_name}\" Square150x150Logo=\"Assets\\logo.png\" \
+             Square44x44Logo=\"Assets\\logo.png\" Description=\"fixture\" BackgroundColor=\"transparent\" />\
+             {extension}\
+             </Application>\
+             </Applications>\
+             </Package>"
+        );
+        std::fs::write(dir.join("AppxManifest.xml"), manifest).unwrap();
+        if gdk_game {
+            std::fs::write(
+                dir.join("MicrosoftGame.config"),
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?><Game configVersion=\"1\"><Identity Name=\"fixture\" /></Game>",
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn store_games_are_classified_and_regular_store_apps_are_not() {
+        let root = std::env::temp_dir().join(format!(
+            "Polar Store Game Classification {}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let xbl = "<Extensions><uap:Extension Category=\"windows.protocol\"><uap:Protocol Name=\"ms-xbl-12345678\" /></uap:Extension></Extensions>";
+        let cases: [(&str, &str, &str, &str, &str, &str, bool, bool); 9] = [
+            (
+                "roblox",
+                "ROBLOXCORPORATION.ROBLOX",
+                "2.699.877.0",
+                "Roblox",
+                "Roblox Corporation",
+                "",
+                false,
+                true,
+            ),
+            (
+                "roblox-studio",
+                "ROBLOXCORPORATION.ROBLOXSTUDIO",
+                "1.0.0.0",
+                "Roblox Studio",
+                "Roblox Corporation",
+                "",
+                false,
+                false,
+            ),
+            (
+                "minecraft-uwp",
+                "Microsoft.MinecraftUWP",
+                "1.26.7101.0",
+                "Minecraft for Windows",
+                "Microsoft Studios",
+                xbl,
+                true,
+                true,
+            ),
+            (
+                "minecraft-launcher",
+                "Microsoft.4297127D64EC6",
+                "2.6.2.0",
+                "Minecraft Launcher",
+                "Microsoft Studios",
+                "",
+                true,
+                true,
+            ),
+            (
+                "osu",
+                "ppy.osu",
+                "2026.1117.0",
+                "osu!",
+                "ppy Pty Ltd",
+                "",
+                false,
+                true,
+            ),
+            (
+                "gdk-unknown",
+                "Contoso.PolarQuest",
+                "1.0.0.0",
+                "Polar Arcade",
+                "Contoso Inc",
+                "",
+                true,
+                true,
+            ),
+            (
+                "xbl-unknown",
+                "Contoso.PolarRacer",
+                "1.0.0.0",
+                "Polar Racer",
+                "Contoso Inc",
+                xbl,
+                false,
+                true,
+            ),
+            (
+                "regular-notes",
+                "Contoso.Notes",
+                "1.2.3.0",
+                "Contoso Notes",
+                "Contoso Inc",
+                "",
+                false,
+                false,
+            ),
+            (
+                "game-bar-like",
+                "Contoso.GameBar",
+                "1.0.0.0",
+                "Game Bar",
+                "Contoso Inc",
+                "",
+                false,
+                false,
+            ),
+        ];
+
+        for (folder, identity, version, name, publisher, extension, gdk, expected) in cases {
+            let dir = store_fixture(
+                &root, folder, identity, version, name, publisher, extension, gdk,
+            );
+            let full_name = format!("{identity}_{version}_x64__abcdefghijklm");
+            let program = read_store_package(
+                &full_name,
+                dir.to_string_lossy().as_ref(),
+                name,
+            )
+            .unwrap_or_else(|| panic!("{folder}: package manifest did not parse"));
+            assert_eq!(
+                program.is_game, expected,
+                "{folder}: {} should {} be classified as a game",
+                program.name,
+                if expected { "" } else { "not" }
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn registry_game_classification_separates_games_from_launchers_and_tools() {
+        for (name, publisher) in [
+            ("Roblox Player for qmc", "Roblox Corporation"),
+            ("osu!", "ppy Pty Ltd"),
+            ("Rocket League", "Psyonix LLC"),
+            ("River City Girls 2", "WayForward"),
+            ("Slime Rancher", "Monomi Park"),
+            ("Hades", "Supergiant Games"),
+            ("The Elder Scrolls V: Skyrim", "Bethesda Softworks"),
+            ("Counter-Strike 2", "Valve"),
+            ("League of Legends", "Riot Games"),
+            ("Forza Horizon 5", "Xbox Game Studios"),
+            ("Minecraft for Windows", "Mojang Studios"),
+        ] {
+            assert!(
+                is_game_name(name, publisher),
+                "{name} ({publisher}) should be classified as a game"
+            );
+        }
+
+        for (name, publisher) in [
+            ("Roblox Studio for qmc", "Roblox Corporation"),
+            ("Steam", "Valve Corporation"),
+            ("Epic Games Launcher", "Epic Games, Inc."),
+            ("Rockstar Games Launcher", "Rockstar Games"),
+            ("EA app", "Electronic Arts"),
+            ("Ubisoft Connect", "Ubisoft"),
+            ("Battle.net", "Blizzard Entertainment"),
+            ("Riot Client", "Riot Games, Inc"),
+            ("Riot Vanguard", "Riot Games, Inc"),
+            ("Wargaming Game Center", "Wargaming.net"),
+            ("Deadlock Mod Manager", "stormix"),
+            ("CurseForge", "Overwolf"),
+            ("GameLoop", "Tencent"),
+            ("Google Play Games", "Google LLC"),
+            ("OpenCode Infinite (Rune)", "OpenCode"),
+            ("Unreal Engine", "Epic Games, Inc."),
+            ("Display Driver Uninstaller", "Wagnardsoft"),
+            ("Wallpaper Engine", "Wallpaper Engine Team"),
+            ("Microsoft GameInput", "Microsoft Corporation"),
+            ("PW GameReady", "Polar Wolves"),
+        ] {
+            assert!(
+                !is_game_name(name, publisher),
+                "{name} ({publisher}) should not be classified as a game"
+            );
+        }
+
+        // Word matching must not fall back to raw substring matching.
+        assert!(!words_contain_keyword(&normalized_words("Display"), "prey"));
+        assert!(words_contain_keyword(&normalized_words("Prey"), "prey"));
+        assert!(words_contain_keyword(
+            &normalized_words("SeaofThieves"),
+            "sea of thieves"
+        ));
+        assert!(words_contain_keyword(
+            &normalized_words("ROBLOXCorporation.RobloxGDK"),
+            "roblox"
+        ));
+        assert!(!words_contain_keyword(
+            &normalized_words("Personality"),
+            "persona 5"
+        ));
+    }
 }

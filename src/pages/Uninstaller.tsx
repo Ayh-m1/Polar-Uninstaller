@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { api } from '../api';
 import { useApp } from '../context';
 import { EASE_OUT, effectsAllowed } from '../effects';
@@ -16,6 +17,7 @@ import type {
   Program,
   ProgramIconResult,
   UninstallOutcome,
+  UninstallProgress,
 } from '../types';
 
 type SortKey = 'name' | 'sizeDesc' | 'sizeAsc';
@@ -37,6 +39,7 @@ interface OperationState {
   processes?: ProcessInfo[];
   closingProcesses?: boolean;
   scanned?: boolean;
+  progress?: UninstallProgress;
 }
 
 interface BatchResult {
@@ -76,8 +79,6 @@ interface OpenPanelState {
 /* ==========================================================================
    WPF SmartUninstallSelectionService (read-only capability selection)
    ========================================================================== */
-
-const LAUNCHER_PREFIXES = ['steam:', 'epic:', 'battlenet:', 'ubisoft:', 'rockstar:', 'gog:', 'riot:'];
 
 function numericId(value: string): boolean {
   return value.length > 0 && value !== '0' && /^[0-9]+$/.test(value);
@@ -131,34 +132,24 @@ function evaluateSmart(program: Program, ar: boolean): SmartDecision {
         reason: L("Run this game's registered official uninstaller; confirmation may be required.", 'تشغيل المزيل الرسمي المسجل لهذه اللعبة؛ قد يُطلب التأكيد.'),
       };
     }
-    if (id.toLowerCase().startsWith('epic:')) {
-      return {
-        method: 'Games',
-        reason: L(
-          "Epic direct removal: Polar requests launcher shutdown, verifies the installed build manifest, removes only unchanged game files, and backs up and cleans this game's exact Epic records. Close the game first. Saves, modified and unlisted files are preserved.",
-          'الإزالة المباشرة لـEpic: يطلب Polar إغلاق اللانشر ويتحقق من قائمة ملفات التثبيت ويحذف ملفات اللعبة الأصلية فقط، وينسخ سجلاتها المحددة احتياطيًا وينظفها. أغلق اللعبة أولًا. تُحفظ بيانات الحفظ والملفات المعدلة والمضافة.',
-        ),
-      };
-    }
     if (id.toLowerCase().startsWith('steam:') && numericId(id.slice(6))) {
       return {
         method: 'Games',
-        reason: L("Open Steam's uninstall dialog for the selected App ID.", 'فتح نافذة إزالة Steam لمعرف اللعبة المحددة.'),
+        reason: L("Open Steam's uninstall dialog for the selected App ID.", 'افتح نافذة إزالة Steam لمعرّف التطبيق المحدد.'),
       };
     }
     if (id.toLowerCase().startsWith('ubisoft:') && numericId(id.slice(8))) {
       return {
         method: 'Games',
-        reason: L("Open Ubisoft Connect's uninstall dialog for this exact game ID.", 'فتح نافذة إزالة Ubisoft Connect لمعرف هذه اللعبة تحديدًا.'),
+        reason: L("Open Ubisoft Connect's uninstall dialog for this exact game ID.", 'افتح نافذة إزالة Ubisoft Connect لمعرّف اللعبة المحدد.'),
       };
     }
-    const supportedPrefix = LAUNCHER_PREFIXES.some((prefix) => id.toLowerCase().startsWith(prefix));
-    if (supportedPrefix && location.length > 0) {
+    if (id.toLowerCase().startsWith('gog:') && numericId(id.slice(4)) && location.length > 0) {
       return {
         method: 'Games',
         reason: L(
-          'No verified direct uninstall command is available. The launcher must be used to select this game and authorize removal; Polar will monitor it. Automatic deletion is not supported.',
-          'لا يتوفر أمر إزالة مباشر متحقق منه. يلزم اختيار اللعبة وتأكيد إزالتها داخل اللانشر؛ سيراقب Polar النتيجة. الحذف الآلي غير مدعوم.',
+          "Run this game's verified GOG payload uninstaller for this installation.",
+          'تشغيل أداة إزالة GOG المتحقق منها داخل مجلد اللعبة لهذا التثبيت.',
         ),
       };
     }
@@ -193,16 +184,16 @@ function evaluateSmart(program: Program, ar: boolean): SmartDecision {
     return {
       method: 'Deep',
       reason: L(
-        'No supported registered uninstaller was found. Deep Uninstall can use verified direct removal and eligible cleanup while preserving personal settings and files.',
-        'لم يُعثر على مزيل مسجل مدعوم. يمكن للإزالة العميقة استخدام الحذف المباشر المتحقق منه وتنظيف البقايا المؤهلة مع الحفاظ على الملفات والإعدادات الشخصية.',
+        'No supported registered uninstaller was found. Deep Uninstall closes the app processes, directly removes the verified installation files while preserving saves and personal settings, then cleans eligible leftovers.',
+        'لم يُعثر على مزيل مسجل مدعوم. تُغلق الإزالة العميقة عمليات التطبيق، وتحذف ملفات التثبيت المتحقق منها مباشرة مع الحفاظ على الحفظ والإعدادات الشخصية، ثم تنظّف البقايا المؤهلة.',
       ),
     };
   }
   return {
     method: 'Deep',
     reason: L(
-      'Deep Uninstall runs the registered official uninstaller, verifies removal, then automatically cleans eligible leftovers. Personal settings and files are preserved.',
-      'تشغّل الإزالة العميقة المزيل الرسمي المسجل وتتحقق من الإزالة ثم تنظّف البقايا المؤهلة تلقائيًا، مع الحفاظ على الملفات والإعدادات الشخصية.',
+      'Deep Uninstall closes the app processes, runs the registered official uninstaller, verifies removal, removes remaining installation files while preserving personal data, then cleans eligible leftovers automatically.',
+      'تُغلق الإزالة العميقة عمليات التطبيق، وتشغّل المزيل الرسمي المسجل، وتتحقق من الإزالة، وتحذف ملفات التثبيت المتبقية مع الحفاظ على البيانات الشخصية، ثم تنظّف البقايا المؤهلة تلقائيًا.',
     ),
   };
 }
@@ -504,7 +495,6 @@ export default function Uninstaller() {
   const [filter, setFilter] = useState<Filter>('all');
   const [op, setOp] = useState<OperationState | null>(null);
   const [, setQuarantineCount] = useState(0);
-  const [stage, setStage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [quarantineCopy, setQuarantineCopy] = useState(true);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -573,9 +563,26 @@ export default function Uninstaller() {
 
   useEffect(() => {
     if (op?.phase !== 'running') return;
-    setStage(0);
-    const timer = window.setInterval(() => setStage((s) => (s + 1) % 4), 2200);
-    return () => window.clearInterval(timer);
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    listen<UninstallProgress>('uninstall-progress', (event) => {
+      const payload = event.payload;
+      if (!payload || typeof payload.stage !== 'string') return;
+      setOp((current) =>
+        current && current.phase === 'running' && current.program.id === payload.programId
+          ? { ...current, progress: payload }
+          : current,
+      );
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, [op?.phase, op?.program.id]);
 
   // Lazy size measurement for rows/cards without a registry EstimatedSize.
@@ -995,37 +1002,48 @@ export default function Uninstaller() {
     if (source === 'Microsoft Store') return 'store';
     if (source === 'Steam') return 'steam';
     if (source === 'Epic Games') return 'epic';
+    if (source === 'Ubisoft') return 'ubisoft';
+    if (source === 'EA') return 'ea';
+    if (source === 'Battle.net') return 'battlenet';
+    if (source === 'Rockstar Games') return 'rockstar';
+    if (source === 'GOG') return 'gog';
+    if (source === 'Riot Games') return 'riot';
     return 'windows';
   };
 
   const setSort = (value: SortKey) => updateSettings({ deepUninstallerSort: value });
 
-  const stageText = (program: Program): string => {
-    const key = sourceKey(program.source);
-    if (key === 'store') {
-      return [
-        t('Preparing package removal…', 'جارٍ تحضير إزالة الحزمة…'),
-        t('Removing the Microsoft Store package…', 'جارٍ إزالة حزمة متجر مايكروسوفت…'),
-        t('Verifying the package is gone…', 'جارٍ التحقق من اختفاء الحزمة…'),
-        t('Scanning for leftover files and registry keys…', 'جارٍ فحص الملفات ومفاتيح التسجيل المتبقية…'),
-      ][stage];
+  const stageLabel = (key: string | undefined): string => {
+    switch (key) {
+      case 'closing_processes':
+        return t('Closing processes that lock the installation…', 'جارٍ إغلاق العمليات التي تقفل ملفات التثبيت…');
+      case 'running_uninstaller':
+        return t(
+          'Running the official uninstaller or launcher removal route…',
+          'جارٍ تشغيل أداة الإزالة الرسمية أو مسار الإزالة عبر المشغّل…',
+        );
+      case 'removing_files':
+        return t(
+          'Removing remaining installation files (saves and personal settings are preserved)…',
+          'جارٍ حذف ملفات التثبيت المتبقية مع الحفاظ على الحفظ والإعدادات الشخصية…',
+        );
+      case 'verifying':
+        return t('Verifying removal…', 'جارٍ التحقق من الإزالة…');
+      case 'scanning_leftovers':
+        return t(
+          'Scanning for leftover files, folders and registry keys…',
+          'جارٍ فحص الملفات والمجلدات ومفاتيح التسجيل المتبقية…',
+        );
+      case 'cleaning_leftovers':
+        return t(
+          'Backing up and cleaning eligible leftovers automatically…',
+          'جارٍ نسخ وتنظيف البقايا المؤهلة تلقائيًا…',
+        );
+      case 'done':
+        return t('Finishing…', 'جارٍ الإنهاء…');
+      default:
+        return t('Preparing deep removal…', 'جارٍ تحضير الإزالة العميقة…');
     }
-    if (key === 'steam' || key === 'epic') {
-      return [
-        t('Opening the launcher uninstaller…', 'جارٍ فتح أداة إزالة التطبيق في المشغّل…'),
-        t('Complete the uninstall in the launcher if it asks for confirmation.', 'أكمل الإزالة في المشغّل إذا طلب التأكيد.'),
-        key === 'steam'
-          ? t('Waiting for Steam to remove the game files…', 'جارٍ انتظار Steam لإزالة ملفات اللعبة…')
-          : t('Waiting for Epic Games Launcher to finish…', 'جارٍ انتظار Epic Games Launcher للانتهاء…'),
-        t('Verifying the installation and scanning leftovers…', 'جارٍ التحقق من الإزالة وفحص المخلفات…'),
-      ][stage];
-    }
-    return [
-      t('Starting the application uninstaller…', 'جارٍ تشغيل أداة إزالة التطبيق…'),
-      t('The uninstaller may show its own prompts. Complete them to continue.', 'قد تعرض أداة الإزالة نوافذ خاصة بها. أكملها للمتابعة.'),
-      t('Waiting for the uninstaller to finish…', 'جارٍ انتظار انتهاء أداة الإزالة…'),
-      t('Verifying removal and scanning for leftovers…', 'جارٍ التحقق من الإزالة وفحص المخلفات…'),
-    ][stage];
   };
 
   const startUninstall = (program: Program) => {
@@ -1039,18 +1057,21 @@ export default function Uninstaller() {
     log('INFO', `Uninstall started: ${program.name}`);
     try {
       const outcome = await api.runUninstall(program);
+      const closed = outcome.closedProcesses?.length ?? 0;
+      const autoCleaned = outcome.cleanup?.items.filter((result) => result.success).length ?? 0;
       log(
         outcome.verified ? 'SUCCESS' : 'WARNING',
         outcome.verified
-          ? `${program.name} was removed. ${outcome.leftovers.items.length} leftover item(s) found.`
+          ? `${program.name} was removed${outcome.directRemoval ? ' (verified direct removal)' : ''}.${closed ? ` ${closed} process(es) closed.` : ''}${autoCleaned ? ` ${autoCleaned} eligible leftover item(s) cleaned automatically.` : ''} ${outcome.leftovers.items.length} item(s) remain for review.`
           : `Uninstall could not be verified for ${program.name}: ${outcome.message}`,
       );
       let processes: ProcessInfo[] = [];
       if (!outcome.verified) {
         processes = await api.blockingProcesses(program).catch(() => []);
       }
-      setSelected(new Set(outcome.leftovers.items.map((item) => item.id)));
-      setOp({ program, phase: 'result', outcome, processes });
+      setSelected(new Set(outcome.leftovers.items.filter((item) => !item.preserved).map((item) => item.id)));
+      setOp({ program, phase: 'result', outcome, processes, cleanup: outcome.cleanup ?? undefined });
+      refreshQuarantineCount();
       load(true);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -1086,7 +1107,7 @@ export default function Uninstaller() {
         outcome.verified ? `${op.program.name}: re-check confirmed removal.` : `${op.program.name}: re-check still unverified.`,
       );
       const processes = outcome.verified ? [] : await api.blockingProcesses(op.program).catch(() => []);
-      setSelected(new Set(outcome.leftovers.items.map((item) => item.id)));
+      setSelected(new Set(outcome.leftovers.items.filter((item) => !item.preserved).map((item) => item.id)));
       setOp({ program: op.program, phase: 'result', outcome, processes });
       if (outcome.verified) {
         toast(t('Removal verified.', 'تم التحقق من الإزالة.'), 'success');
@@ -1122,7 +1143,7 @@ export default function Uninstaller() {
     setOp({ ...op, scanned: true, busy: true });
     try {
       const scan = await api.scanLeftovers(op.program);
-      setSelected(new Set(scan.items.map((item) => item.id)));
+      setSelected(new Set(scan.items.filter((item) => !item.preserved).map((item) => item.id)));
       setOp((current) =>
         current && current.outcome ? { ...current, busy: false, outcome: { ...current.outcome, leftovers: scan } } : current,
       );
@@ -1145,11 +1166,33 @@ export default function Uninstaller() {
         op.outcome.operationId || Date.now().toString(16),
       );
       const ok = cleanup.items.filter((r) => r.success).length;
+      const cleanedPaths = new Set(
+        cleanup.items.filter((result) => result.success).map((result) => result.path.toLowerCase()),
+      );
       log(
         cleanup.items.some((r) => !r.success) ? 'WARNING' : 'SUCCESS',
         `Leftover cleanup for ${op.program.name}: ${ok}/${items.length} removed, ${formatBytes(cleanup.freedBytes, false)} processed.`,
       );
-      setOp((current) => (current ? { ...current, busy: false, cleanup } : current));
+      setOp((current) => {
+        if (!current?.outcome) return current ? { ...current, busy: false, cleanup } : current;
+        const remaining = current.outcome.leftovers.items.filter(
+          (item) => !cleanedPaths.has(item.path.toLowerCase()),
+        );
+        return {
+          ...current,
+          busy: false,
+          cleanup,
+          outcome: {
+            ...current.outcome,
+            leftovers: {
+              ...current.outcome.leftovers,
+              items: remaining,
+              totalBytes: remaining.reduce((sum, item) => sum + item.sizeBytes, 0),
+            },
+          },
+        };
+      });
+      setSelected(new Set());
       refreshQuarantineCount();
       if (cleanup.quarantined > 0) {
         toast(t('Leftovers moved to Polar Quarantine. You can restore them later.', 'نُقلت المخلفات إلى حجر Polar. يمكنك استعادتها لاحقًا.'), 'success');
@@ -1574,8 +1617,8 @@ export default function Uninstaller() {
                 <Icon name="info" size={16} />
                 <span>
                   {t(
-                    'Save your work and close the application first. The uninstaller may show its own prompts or windows.',
-                    'احفظ عملك وأغلق التطبيق أولًا. قد تعرض أداة الإزالة نوافذ أو مطالبات خاصة بها.',
+                    'Save your work first. Polar closes processes that run from the installation folder automatically; the official uninstaller may still show its own prompts.',
+                    'احفظ عملك أولًا. يُغلق Polar العمليات التي تعمل من مجلد التثبيت تلقائيًا؛ وقد تعرض أداة الإزالة الرسمية نوافذ أو مطالبات خاصة بها.',
                   )}
                 </span>
               </li>
@@ -1596,12 +1639,25 @@ export default function Uninstaller() {
                   </span>
                 </li>
               ) : null}
+              {['ubisoft', 'ea', 'battlenet', 'rockstar', 'gog', 'riot'].includes(
+                sourceKey(op.program.source),
+              ) ? (
+                <li>
+                  <Icon name="info" size={16} />
+                  <span>
+                    {t(
+                      'The game’s official uninstaller or the launcher’s removal dialog opens. Polar waits and verifies removal.',
+                      'تُفتح أداة إزالة اللعبة الرسمية أو نافذة الإزالة في المشغّل. ينتظر Polar ويتحقق من الإزالة.',
+                    )}
+                  </span>
+                </li>
+              ) : null}
               <li>
                 <Icon name="shield" size={16} />
                 <span>
                   {t(
-                    'After removal, leftover files and registry keys are listed for your review. Nothing extra is deleted without your approval.',
-                    'بعد الإزالة، تُعرض الملفات ومفاتيح التسجيل المتبقية لمراجعتك. لا يُحذف أي شيء إضافي دون موافقتك.',
+                    'Polar verifies removal, deletes remaining installation files except saves and personal settings, then automatically cleans eligible registry and shortcut leftovers with a .reg backup or Quarantine copy.',
+                    'يتحقق Polar من الإزالة، ويحذف ملفات التثبيت المتبقية عدا الحفظ والإعدادات الشخصية، ثم ينظّف تلقائيًا البقايا المؤهلة من السجل والاختصارات مع نسخة احتياطية .reg أو نقلها إلى حجر Polar.',
                   )}
                 </span>
               </li>
@@ -1615,9 +1671,14 @@ export default function Uninstaller() {
           <div className="running-panel">
             <div className="running-spinner"><Spinner size={44} /></div>
             <strong>{op.program.name}</strong>
-            <p key={stage} className="stage-text">{stageText(op.program)}</p>
+            <p key={op.progress?.stage ?? 'preparing'} className="stage-text">
+              {stageLabel(op.progress?.stage)}
+            </p>
             <span className="running-hint">
-              {t('This can take a few minutes. Keep the uninstaller’s own window open until it finishes.', 'قد يستغرق هذا بضع دقائق. أبقِ نافذة أداة الإزالة مفتوحة حتى تنتهي.')}
+              {t(
+                'Polar automatically closes app processes, runs the official uninstaller, then removes remaining files and cleans eligible leftovers. Keep the uninstaller’s own window open until it finishes.',
+                'يُغلق Polar عمليات التطبيق تلقائيًا، ويشغّل أداة الإزالة الرسمية، ثم يحذف الملفات المتبقية وينظّف البقايا المؤهلة تلقائيًا. أبقِ نافذة أداة الإزالة مفتوحة حتى تنتهي.',
+              )}
             </span>
           </div>
         </Modal>
@@ -1786,7 +1847,7 @@ function UninstallResult({
     else next.add(id);
     setSelected(next);
   };
-  const kindIcon = (kind: string) => (kind === 'registry' ? 'database' : kind === 'folder' ? 'folder' : 'file');
+  const kindIcon = (kind: string) => (kind.startsWith('registry') ? 'database' : kind === 'folder' ? 'folder' : 'file');
   const failed = cleanup?.items.filter((r) => !r.success) ?? [];
 
   return (
@@ -1799,17 +1860,17 @@ function UninstallResult({
       dismissable={!(busy || rechecking)}
       footer={
         verified ? (
-          cleanup ? (
-            <button className="btn btn-primary" onClick={onClose}>{t('Done', 'تم')}</button>
-          ) : (
-            <>
-              <button className="btn btn-secondary" onClick={onClose} disabled={busy}>{t('Finish', 'إنهاء')}</button>
+          <>
+            <button className="btn btn-secondary" onClick={onClose} disabled={busy}>
+              {cleanup || items.length === 0 ? t('Done', 'تم') : t('Finish', 'إنهاء')}
+            </button>
+            {items.length > 0 ? (
               <button className="btn btn-primary" onClick={onClean} disabled={busy || selectedItems.length === 0}>
                 {busy ? <Spinner size={16} /> : <Icon name="sparkles" size={16} />}
                 <span>{t(`Clean selected (${selectedItems.length})`, `نظّف المحدد (${selectedItems.length})`)}</span>
               </button>
-            </>
-          )
+            ) : null}
+          </>
         ) : (
           <>
             <button className="btn btn-secondary" onClick={onClose} disabled={busy || rechecking}>{t('Close', 'إغلاق')}</button>
@@ -1852,6 +1913,22 @@ function UninstallResult({
                   )
                 : t('The removal was confirmed by Windows.', 'تم تأكيد الإزالة من ويندوز.')}
             </span>
+            {outcome.directRemoval ? (
+              <span className="result-code">
+                {t(
+                  'The verified installation files were removed directly.',
+                  'حُذفت ملفات التثبيت المتحقق منها مباشرة.',
+                )}
+              </span>
+            ) : null}
+            {outcome.closedProcesses && outcome.closedProcesses.length > 0 ? (
+              <span className="result-code">
+                {t(
+                  `${outcome.closedProcesses.length} running process(es) were closed automatically.`,
+                  `تم إغلاق ${outcome.closedProcesses.length} عملية قيد التشغيل تلقائيًا.`,
+                )}
+              </span>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -1926,102 +2003,125 @@ function UninstallResult({
         </ul>
       ) : null}
 
-      {verified || (op.scanned && items.length > 0) ? (
-        cleanup ? (
-          <div className="cleanup-summary">
-            <div className="result-banner success">
-              <span className="result-icon"><Icon name="sparkles" size={20} /></span>
-              <div>
-                <strong>{t('Leftover cleanup finished', 'اكتمل تنظيف المخلفات')}</strong>
-                <span>
-                  {cleanup.quarantined > 0
-                    ? t(
-                        `${formatBytes(cleanup.freedBytes, ar)} processed · ${cleanup.quarantined} item(s) kept in Polar Quarantine.`,
-                        `تمت معالجة ${formatBytes(cleanup.freedBytes, ar)} · الاحتفاظ بـ ${cleanup.quarantined} عنصرًا في حجر Polar.`,
-                      )
-                    : t(
-                        `${formatBytes(cleanup.freedBytes, ar)} freed from ${cleanup.items.filter((r) => r.success).length} item(s).`,
-                        `تم تحرير ${formatBytes(cleanup.freedBytes, ar)} من ${cleanup.items.filter((r) => r.success).length} عنصرًا.`,
-                      )}
-                </span>
+      {verified || cleanup || (op.scanned && items.length > 0) ? (
+        <>
+          {cleanup ? (
+            <div className="cleanup-summary">
+              <div className="result-banner success">
+                <span className="result-icon"><Icon name="sparkles" size={20} /></span>
+                <div>
+                  <strong>
+                    {outcome.cleanup && outcome.cleanup === cleanup
+                      ? t('Automatic leftover cleanup finished', 'اكتمل التنظيف التلقائي للمخلفات')
+                      : t('Leftover cleanup finished', 'اكتمل تنظيف المخلفات')}
+                  </strong>
+                  <span>
+                    {cleanup.quarantined > 0
+                      ? t(
+                          `${formatBytes(cleanup.freedBytes, ar)} processed · ${cleanup.quarantined} item(s) kept in Polar Quarantine.`,
+                          `تمت معالجة ${formatBytes(cleanup.freedBytes, ar)} · الاحتفاظ بـ ${cleanup.quarantined} عنصرًا في حجر Polar.`,
+                        )
+                      : t(
+                          `${formatBytes(cleanup.freedBytes, ar)} processed · ${cleanup.items.filter((r) => r.success).length} forced cleanup item(s) handled (no file data).`,
+                          `تمت معالجة ${formatBytes(cleanup.freedBytes, ar)} · التعامل مع ${cleanup.items.filter((r) => r.success).length} عنصر تنظيف (بدون بيانات ملفات).`,
+                        )}
+                  </span>
+                </div>
               </div>
+              {failed.length > 0 ? (
+                <div className="cleanup-failures">
+                  <strong>{t(`${failed.length} item(s) could not be removed`, `تعذرت إزالة ${failed.length} عنصرًا`)}</strong>
+                  <ul>
+                    {failed.map((r: ActionResult) => (
+                      <li key={r.path}>
+                        <span className="mono wrap" dir="ltr">{r.path}</span>
+                        <span>{r.error}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
-            {failed.length > 0 ? (
-              <div className="cleanup-failures">
-                <strong>{t(`${failed.length} item(s) could not be removed`, `تعذرت إزالة ${failed.length} عنصرًا`)}</strong>
-                <ul>
-                  {failed.map((r: ActionResult) => (
-                    <li key={r.path}>
-                      <span className="mono wrap" dir="ltr">{r.path}</span>
-                      <span>{r.error}</span>
-                    </li>
-                  ))}
-                </ul>
+          ) : null}
+          {items.length === 0 ? (
+            cleanup ? null : (
+              <div className="no-leftovers">
+                <Icon name="shield" size={20} />
+                <div>
+                  <strong>{t('No leftovers found', 'لم يتم العثور على مخلفات')}</strong>
+                  <span>
+                    {t(
+                      'No remaining files, folders or registry keys were detected for this application.',
+                      'لم يتم العثور على ملفات أو مجلدات أو مفاتيح تسجيل متبقية لهذا التطبيق.',
+                    )}
+                  </span>
+                </div>
               </div>
-            ) : null}
-          </div>
-        ) : items.length === 0 ? (
-          <div className="no-leftovers">
-            <Icon name="shield" size={20} />
-            <div>
-              <strong>{t('No leftovers found', 'لم يتم العثور على مخلفات')}</strong>
-              <span>
-                {t(
-                  'No remaining files, folders or registry keys were detected for this application.',
-                  'لم يتم العثور على ملفات أو مجلدات أو مفاتيح تسجيل متبقية لهذا التطبيق.',
+            )
+          ) : (
+            <div className="leftovers-panel">
+              <div className="leftovers-head">
+                <div>
+                  <strong>
+                    {cleanup
+                      ? t(`Remaining items for review (${items.length})`, `عناصر متبقية للمراجعة (${items.length})`)
+                      : t(`Leftover items (${items.length})`, `العناصر المتبقية (${items.length})`)}
+                  </strong>
+                  <span>
+                    {cleanup
+                      ? t(
+                          'Eligible registry entries and shortcuts were cleaned automatically. Only items that need your review remain; uncheck anything you want to keep.',
+                          'نُظّفت مفاتيح التسجيل والاختصارات المؤهلة تلقائيًا. لم تبقَ إلا العناصر التي تحتاج إلى مراجعتك؛ أزل التحديد عن أي عنصر تريد الاحتفاظ به.',
+                        )
+                      : t(
+                          'Review the list and uncheck anything you want to keep.',
+                          'راجع القائمة وأزل التحديد عن أي عنصر تريد الاحتفاظ به.',
+                        )}
+                  </span>
+                </div>
+                <div className="leftovers-head-actions">
+                  <span className="size-chip">{formatBytes(selectedBytes, ar)}</span>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}
+                  >
+                    {allSelected ? t('Deselect All', 'إلغاء التحديد') : t('Select all', 'تحديد الكل')}
+                  </button>
+                </div>
+              </div>
+              <ul className="leftover-list">
+                {items.map((item) => (
+                  <li key={item.id} className={selected.has(item.id) ? 'selected' : ''}>
+                    <label>
+                      <input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
+                      <span className="checkbox-box"><Icon name="check" size={12} /></span>
+                      <span className="leftover-icon"><Icon name={kindIcon(item.kind)} size={17} /></span>
+                      <span className="leftover-text">
+                        <strong>
+                          {item.label}
+                          {item.preserved ? (
+                            <span className="leftover-kept"> · {t('Preserved personal data', 'بيانات شخصية محفوظة')}</span>
+                          ) : null}
+                        </strong>
+                        <span className="mono" dir="ltr">{item.path}</span>
+                      </span>
+                      <span className="leftover-size">{item.sizeBytes > 0 ? formatBytes(item.sizeBytes, ar) : '—'}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <ToggleRow
+                checked={quarantineCopy}
+                onChange={setQuarantineCopy}
+                label={t('Keep a restorable copy in Polar Quarantine', 'الاحتفاظ بنسخة قابلة للاستعادة في حجر Polar')}
+                description={t(
+                  'Files are moved to Quarantine instead of being deleted. Registry keys get a .reg backup first. You can restore or permanently delete them later.',
+                  'تُنقل الملفات إلى الحجر بدل حذفها، وتُنسخ مفاتيح التسجيل احتياطيًا بصيغة .reg أولًا. يمكنك استعادتها أو حذفها نهائيًا لاحقًا.',
                 )}
-              </span>
+              />
             </div>
-          </div>
-        ) : (
-          <div className="leftovers-panel">
-            <div className="leftovers-head">
-              <div>
-                <strong>{t(`Leftover items (${items.length})`, `العناصر المتبقية (${items.length})`)}</strong>
-                <span>
-                  {t(
-                    'Review the list and uncheck anything you want to keep.',
-                    'راجع القائمة وأزل التحديد عن أي عنصر تريد الاحتفاظ به.',
-                  )}
-                </span>
-              </div>
-              <div className="leftovers-head-actions">
-                <span className="size-chip">{formatBytes(selectedBytes, ar)}</span>
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}
-                >
-                  {allSelected ? t('Deselect All', 'إلغاء التحديد') : t('Select all', 'تحديد الكل')}
-                </button>
-              </div>
-            </div>
-            <ul className="leftover-list">
-              {items.map((item) => (
-                <li key={item.id} className={selected.has(item.id) ? 'selected' : ''}>
-                  <label>
-                    <input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
-                    <span className="checkbox-box"><Icon name="check" size={12} /></span>
-                    <span className="leftover-icon"><Icon name={kindIcon(item.kind)} size={17} /></span>
-                    <span className="leftover-text">
-                      <strong>{item.label}</strong>
-                      <span className="mono" dir="ltr">{item.path}</span>
-                    </span>
-                    <span className="leftover-size">{item.sizeBytes > 0 ? formatBytes(item.sizeBytes, ar) : '—'}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <ToggleRow
-              checked={quarantineCopy}
-              onChange={setQuarantineCopy}
-              label={t('Keep a restorable copy in Polar Quarantine', 'الاحتفاظ بنسخة قابلة للاستعادة في حجر Polar')}
-              description={t(
-                'Files are moved to Quarantine instead of being deleted. Registry keys get a .reg backup first. You can restore or permanently delete them later.',
-                'تُنقل الملفات إلى الحجر بدل حذفها، وتُنسخ مفاتيح التسجيل احتياطيًا بصيغة .reg أولًا. يمكنك استعادتها أو حذفها نهائيًا لاحقًا.',
-              )}
-            />
-          </div>
-        )
+          )}
+        </>
       ) : null}
     </Modal>
   );

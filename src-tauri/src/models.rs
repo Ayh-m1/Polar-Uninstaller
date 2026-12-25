@@ -161,6 +161,12 @@ pub struct LeftoverItem {
     pub label: String,
     pub size_bytes: u64,
     pub detail: String,
+    /// Personal data (saves, settings, profiles) that deep cleanup keeps for review.
+    #[serde(default)]
+    pub preserved: bool,
+    /// High-confidence application leftover that may be cleaned automatically.
+    #[serde(default)]
+    pub auto_clean: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -185,6 +191,50 @@ pub struct UninstallOutcome {
     pub history_recorded: bool,
     pub leftovers: LeftoverScan,
     pub attempts: u32,
+    /// Processes that were closed automatically before removal started.
+    #[serde(default)]
+    pub closed_processes: Vec<String>,
+    /// True when the application files were removed by Polar's verified direct pass.
+    #[serde(default)]
+    pub direct_removal: bool,
+    /// Automatic cleanup of eligible registry and shortcut leftovers (backed up).
+    #[serde(default)]
+    pub cleanup: Option<CleanupOutcome>,
+    /// Number of personal data files preserved for review inside the installation folder.
+    #[serde(default)]
+    pub preserved_count: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UninstallOptions {
+    pub auto_close_processes: bool,
+    pub direct_sweep: bool,
+    pub auto_clean: bool,
+    pub quarantine: bool,
+}
+
+impl Default for UninstallOptions {
+    fn default() -> Self {
+        Self {
+            auto_close_processes: true,
+            direct_sweep: true,
+            auto_clean: true,
+            quarantine: true,
+        }
+    }
+}
+
+impl UninstallOptions {
+    /// Legacy official-uninstaller-only flow (used by the base regression tests).
+    pub fn official_only() -> Self {
+        Self {
+            auto_close_processes: false,
+            direct_sweep: false,
+            auto_clean: false,
+            quarantine: true,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

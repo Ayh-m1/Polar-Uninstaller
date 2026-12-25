@@ -4,6 +4,7 @@ mod duplicates;
 mod files;
 mod icons;
 mod inventory;
+mod launchers;
 mod legacy_migration;
 mod misc;
 mod models;
@@ -199,8 +200,33 @@ fn cancel_cleaner(state: State<'_, AppState>) {
 // ---------- deep uninstaller ----------
 
 #[tauri::command]
-async fn run_uninstall(app: AppHandle, program: Program) -> Result<UninstallOutcome, String> {
-    blocking(app, move |state, _| Ok(uninstall::run_uninstall_inner(state, &program))).await
+async fn run_uninstall(
+    app: AppHandle,
+    program: Program,
+    options: Option<UninstallOptions>,
+) -> Result<UninstallOutcome, String> {
+    let options = options.unwrap_or_default();
+    let program_id = program.id.clone();
+    let emitter = app.clone();
+    blocking(app, move |state, _| {
+        let mut progress = |stage: &str, detail: &str| {
+            let _ = emitter.emit(
+                "uninstall-progress",
+                serde_json::json!({
+                    "programId": program_id,
+                    "stage": stage,
+                    "detail": detail,
+                }),
+            );
+        };
+        Ok(uninstall::run_uninstall_with_progress(
+            state,
+            &program,
+            &options,
+            &mut progress,
+        ))
+    })
+    .await
 }
 
 #[tauri::command]

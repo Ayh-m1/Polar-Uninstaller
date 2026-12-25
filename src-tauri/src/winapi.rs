@@ -68,11 +68,13 @@ unsafe extern "system" {
         lp_directory: *const u16,
         n_show_cmd: i32,
     ) -> *mut c_void;
+    fn CommandLineToArgvW(lp_cmd_line: *const u16, p_num_args: *mut i32) -> *mut *mut u16;
 }
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetLogicalDriveStringsW(n_buffer_length: u32, lp_buffer: *mut u16) -> u32;
+    fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
     fn GetDriveTypeW(lp_root_path_name: *const u16) -> u32;
     fn GetDiskFreeSpaceExW(
         lp_directory_name: *const u16,
@@ -155,6 +157,37 @@ pub fn empty_recycle_bin() -> Result<(), String> {
         return Err(format!("Windows could not empty the Recycle Bin (0x{:08X}).", hr as u32));
     }
     Ok(())
+}
+
+/// Splits a Windows command line with the same rules as the shell
+/// (`CommandLineToArgvW`). Returns `None` for invalid input such as NUL bytes.
+pub fn split_command_line(command: &str) -> Option<Vec<String>> {
+    if command.contains('\0') {
+        return None;
+    }
+    let wide = crate::util::to_wide(command);
+    let mut argc: i32 = 0;
+    let argv = unsafe { CommandLineToArgvW(wide.as_ptr(), &mut argc) };
+    if argv.is_null() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    unsafe {
+        for index in 0..argc.max(0) as isize {
+            let ptr = *argv.offset(index);
+            if ptr.is_null() {
+                continue;
+            }
+            let mut len = 0usize;
+            while *ptr.add(len) != 0 {
+                len += 1;
+            }
+            let slice = std::slice::from_raw_parts(ptr, len);
+            parts.push(String::from_utf16_lossy(slice));
+        }
+        LocalFree(argv as *mut c_void);
+    }
+    Some(parts)
 }
 
 pub fn shell_open(path: &str, parameters: Option<&str>) -> Result<(), String> {

@@ -24,6 +24,7 @@ import type {
   SettingsEnvelope,
   SpecialFolders,
   StorageScanResult,
+  UninstallOptions,
   UninstallOutcome,
   UpdateResult,
   HistoryEntry,
@@ -98,7 +99,8 @@ export const api = {
     call<CleanerCleanResult>('clean_cleaner', { categories, shortcutPaths }),
   cancelCleaner: () => call<void>('cancel_cleaner'),
 
-  runUninstall: (program: Program) => call<UninstallOutcome>('run_uninstall', { program }),
+  runUninstall: (program: Program, options?: UninstallOptions) =>
+    call<UninstallOutcome>('run_uninstall', { program, options: options ?? null }),
   recheckRemoval: (program: Program, operationId?: string) =>
     call<UninstallOutcome>('recheck_removal', { program, operationId: operationId ?? null }),
   scanLeftovers: (program: Program) => call<LeftoverScan>('scan_leftovers', { program }),

@@ -956,6 +956,12 @@ input:focus-visible + .checkbox-box {
   white-space: nowrap;
 }
 
+.leftover-kept {
+  color: var(--wpf-accent);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
 .leftover-size {
   flex-shrink: 0;
   color: var(--dim);

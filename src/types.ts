@@ -82,6 +82,10 @@ export interface LeftoverItem {
   label: string;
   sizeBytes: number;
   detail: string;
+  /** Personal data (saves/settings) kept for review by deep cleanup. */
+  preserved?: boolean;
+  /** High-confidence leftover that deep cleanup may remove automatically. */
+  autoClean?: boolean;
 }
 
 export interface LeftoverScan {
@@ -102,6 +106,23 @@ export interface UninstallOutcome {
   historyRecorded: boolean;
   leftovers: LeftoverScan;
   attempts: number;
+  closedProcesses?: string[];
+  directRemoval?: boolean;
+  cleanup?: CleanupOutcome | null;
+  preservedCount?: number;
+}
+
+export interface UninstallOptions {
+  autoCloseProcesses?: boolean;
+  directSweep?: boolean;
+  autoClean?: boolean;
+  quarantine?: boolean;
+}
+
+export interface UninstallProgress {
+  programId: string;
+  stage: string;
+  detail?: string;
 }
 
 export interface ActionResult {
