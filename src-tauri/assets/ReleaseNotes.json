@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.2.7",
+    "en": [
+      "Fixes: Clicking a folder card in Dashboard (such as Program Files (x86)) now opens that exact folder in File Browser instead of redirecting to the user home folder.",
+      "Improvements: Deep Uninstall now automatically removes exact application-owned leftovers under Local AppData, Roaming AppData, ProgramData and the per-user Programs folder (quarantined by default), while shared system folders, preserved personal files, Store packages, launcher games and sensitive components stay protected."
+    ],
+    "ar": [
+      "إصلاحات: الضغط على بطاقة مجلد في لوحة المعلومات (مثل Program Files (x86)) يفتح الآن المجلد نفسه بالضبط في متصفح الملفات بدلًا من الانتقال إلى مجلد المستخدم.",
+      "تحسينات: تحذف الإزالة العميقة الآن تلقائيًا مخلفات التطبيق المطابقة لاسمه داخل Local AppData وRoaming AppData وProgramData ومجلد Programs الخاص بالمستخدم (مع نقلها إلى الحجر افتراضيًا)، بينما تبقى المجلدات المشتركة للنظام والملفات الشخصية المحفوظة وحزم المتجر وألعاب المشغلات والمكوّنات الحساسة محمية."
+    ]
+  },
+  {
     "version": "1.2.6",
     "en": [
       "Fixes: Quick Cleaner now releases Windows standby memory (RAM cache) correctly by enabling the right system privilege, so RAM cache cleaning works in Quick Clean and reports the memory actually released.",

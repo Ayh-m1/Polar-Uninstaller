@@ -620,13 +620,19 @@ export default function App() {
       if (current === next) setRefreshKey((value) => value + 1);
       return next;
     });
-    if (options && (options.filesPath || options.filesReveal !== undefined || options.filesDuplicates)) {
-      setFilesRequest({
-        nonce: ++nonce.current,
-        path: options.filesPath ?? options.filesReveal,
-        reveal: options.filesReveal,
-        duplicates: options.filesDuplicates,
-      });
+    if (next === 'files') {
+      if (options && (options.filesPath || options.filesReveal !== undefined || options.filesDuplicates)) {
+        setFilesRequest({
+          nonce: ++nonce.current,
+          path: options.filesPath ?? options.filesReveal,
+          reveal: options.filesReveal,
+          duplicates: options.filesDuplicates,
+        });
+      } else {
+        // Opening File Browser from the sidebar starts at its default home
+        // instead of reusing a folder requested earlier by another page.
+        setFilesRequest(null);
+      }
     }
     window.requestAnimationFrame(() => {
       contentRef.current?.scrollTo({ top: 0, behavior: 'auto' });

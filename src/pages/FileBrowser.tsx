@@ -335,7 +335,14 @@ export default function FileBrowser({ request }: Props) {
         if (initialised.current) return;
         initialised.current = true;
         const req = request && request.nonce !== lastNonce.current ? request : null;
-        if (req) lastNonce.current = req.nonce;
+        if (req) {
+          lastNonce.current = req.nonce;
+        } else if (lastNonce.current !== 0) {
+          // The request effect already opened the path requested by another
+          // page (for example a Dashboard folder card) while this component
+          // was mounting. Loading the home folder here would replace it.
+          return;
+        }
         const initial = req?.path || folders.home;
         if (req?.duplicates) {
           setDupRoot(req.path || folders.home);

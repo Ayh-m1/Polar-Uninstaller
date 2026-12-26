@@ -197,7 +197,7 @@ pub struct UninstallOutcome {
     /// True when the application files were removed by Polar's verified direct pass.
     #[serde(default)]
     pub direct_removal: bool,
-    /// Automatic cleanup of eligible registry and shortcut leftovers (backed up).
+    /// Automatic cleanup of eligible registry, shortcut and application-data leftovers (backed up).
     #[serde(default)]
     pub cleanup: Option<CleanupOutcome>,
     /// Number of personal data files preserved for review inside the installation folder.

@@ -2607,7 +2607,7 @@ fn scan_and_auto_clean(
     }
     progress(
         "cleaning_leftovers",
-        "Backing up and cleaning eligible leftover registry entries and shortcuts",
+        "Backing up and cleaning eligible leftover registry entries, shortcuts and application-data folders",
     );
     let cleanup = remove_leftovers_inner(&eligible, &program.name, options.quarantine, operation_id);
     let cleaned: std::collections::HashSet<String> = cleanup
@@ -2788,7 +2788,15 @@ fn scan_leftovers_with_sweep(program: &Program, sweep: Option<&SweepReport>) -> 
     }
 
     // 6. Application data folders named after the application, optionally
-    // nested below a publisher/vendor folder.
+    // nested below a publisher/vendor folder. Exact application-owned
+    // folders under Local/Roaming AppData, ProgramData and the per-user
+    // Programs folder are high-confidence leftovers for a verified Deep
+    // Uninstall, so the automatic cleanup pass removes (or quarantines)
+    // them instead of leaving them behind for manual review. Games, Store
+    // packages and sensitive components stay review-only and protected.
+    let auto_clean_data = !is_sensitive_program(program)
+        && launcher_kind(program).is_none()
+        && !is_store_program(program);
     let env_roots = [
         ("LOCALAPPDATA", "Local application data"),
         ("APPDATA", "Roaming application data"),
@@ -2800,14 +2808,28 @@ fn scan_leftovers_with_sweep(program: &Program, sweep: Option<&SweepReport>) -> 
             for variant in &variants {
                 let candidate = base.join(variant);
                 if candidate.exists() {
-                    collector.add_path(&candidate, "folder", label, "Application data folder");
+                    collector.add_path_flags(
+                        &candidate,
+                        "folder",
+                        label,
+                        "Application data folder",
+                        auto_clean_data,
+                        false,
+                    );
                 }
             }
             for publisher in &publisher_variants {
                 for variant in &variants {
                     let candidate = base.join(publisher).join(variant);
                     if candidate.exists() {
-                        collector.add_path(&candidate, "folder", label, "Application data folder");
+                        collector.add_path_flags(
+                            &candidate,
+                            "folder",
+                            label,
+                            "Application data folder",
+                            auto_clean_data,
+                            false,
+                        );
                     }
                 }
             }
@@ -2818,21 +2840,25 @@ fn scan_leftovers_with_sweep(program: &Program, sweep: Option<&SweepReport>) -> 
         for variant in &variants {
             let candidate = programs.join(variant);
             if candidate.exists() {
-                collector.add_path(
+                collector.add_path_flags(
                     &candidate,
                     "folder",
                     "Installed per-user application files",
                     "Application folder",
+                    auto_clean_data,
+                    false,
                 );
             }
             for publisher in &publisher_variants {
                 let nested = programs.join(publisher).join(variant);
                 if nested.exists() {
-                    collector.add_path(
+                    collector.add_path_flags(
                         &nested,
                         "folder",
                         "Installed per-user application files",
                         "Application folder",
+                        auto_clean_data,
+                        false,
                     );
                 }
             }
@@ -4665,7 +4691,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_and_auto_clean_cleans_registry_but_keeps_data_folders_and_preserved_files() {
+    fn scan_and_auto_clean_cleans_registry_and_appdata_but_keeps_preserved_files() {
         let tmp = TempDir::new("deep-scan");
         let fake_local = tmp.path().join("LocalAppData");
         fs::create_dir_all(&fake_local).unwrap();
@@ -4697,6 +4723,19 @@ mod tests {
             preserved: vec![kept_save.clone()],
             ..Default::default()
         };
+        let preview = scan_leftovers_with_sweep(&program, Some(&report));
+        let data_item = preview
+            .items
+            .iter()
+            .find(|item| item.path.eq_ignore_ascii_case(&data_folder.to_string_lossy()))
+            .expect("AppData folder should be listed");
+        assert!(
+            data_item.auto_clean,
+            "AppData folder should be eligible for automatic deep cleanup: {:?}",
+            data_item
+        );
+        assert!(!data_item.preserved);
+
         let state = AppState::default();
         let operation_id = state.next_operation_id();
         let (scan, cleanup) = scan_and_auto_clean(
@@ -4706,10 +4745,24 @@ mod tests {
             &UninstallOptions::default(),
             &mut |_, _| {},
         );
-        let cleanup = cleanup.expect("registry leftovers auto-cleaned");
+        let cleanup = cleanup.expect("registry and AppData leftovers auto-cleaned");
         assert!(!reg_key_exists(&registration.full_path));
-        assert!(cleanup.items.iter().all(|item| item.success));
-        assert!(data_folder.join("cache.bin").is_file(), "AppData folder is never auto-deleted");
+        assert!(
+            cleanup.items.iter().all(|item| item.success),
+            "cleanup failures: {:?}",
+            cleanup.items
+        );
+        assert!(
+            cleanup.items.iter().any(|item| item.success
+                && item.path.eq_ignore_ascii_case(&data_folder.to_string_lossy())),
+            "AppData folder should be cleaned automatically: {:?}",
+            cleanup.items
+        );
+        assert!(cleanup.quarantined >= 1, "AppData folder should be quarantined");
+        assert!(
+            !data_folder.exists(),
+            "AppData folder must no longer remain in LocalAppData"
+        );
         assert!(kept_save.is_file(), "personal data is never auto-deleted");
         assert!(
             scan.items.iter().any(|item| item.preserved && item.path.ends_with("keep.sav")),
@@ -4717,21 +4770,93 @@ mod tests {
             scan.items
         );
         assert!(
-            scan.items
+            !scan
+                .items
                 .iter()
-                .any(|item| item.kind == "folder" && item.path.eq_ignore_ascii_case(&data_folder.to_string_lossy()) && !item.auto_clean),
-            "AppData folder should remain listed for review: {:?}",
+                .any(|item| item.path.eq_ignore_ascii_case(&data_folder.to_string_lossy())),
+            "cleaned AppData folder should not remain listed: {:?}",
             scan.items
         );
         assert!(!scan.items.iter().any(|item| item.kind == "registry" && item.path.eq_ignore_ascii_case(&registration.full_path)));
 
-        // The manual cleanup can still remove the AppData folder when the user chooses to.
-        let manual = remove_leftovers_inner(&scan.items, "Polar Deep Scan App", false, "manual-test");
-        assert!(manual.items.iter().any(|item| item.success && item.path.eq_ignore_ascii_case(&data_folder.to_string_lossy())));
-        assert!(!data_folder.exists());
-
         drop(registration);
         drop(env_guard);
+    }
+
+    #[test]
+    fn auto_clean_removes_local_roaming_and_per_user_program_leftovers() {
+        let tmp = TempDir::new("deep-appdata");
+        let fake_local = tmp.path().join("LocalAppData");
+        let fake_roaming = tmp.path().join("RoamingAppData");
+        let fake_program_data = tmp.path().join("ProgramData");
+        fs::create_dir_all(&fake_local).unwrap();
+        fs::create_dir_all(&fake_roaming).unwrap();
+        fs::create_dir_all(&fake_program_data).unwrap();
+        let _local_guard = EnvVarGuard::set("LOCALAPPDATA", fake_local.as_os_str());
+        let _roaming_guard = EnvVarGuard::set("APPDATA", fake_roaming.as_os_str());
+        let _program_data_guard = EnvVarGuard::set("ProgramData", fake_program_data.as_os_str());
+
+        let app_name = "Polar Deep Clean App";
+        let vendor = "PolarDeepVendor";
+        let owned = [
+            fake_local.join(app_name),
+            fake_local.join(vendor).join(app_name),
+            fake_roaming.join(app_name),
+            fake_program_data.join(app_name),
+            fake_local.join("Programs").join(app_name),
+            fake_local.join("Programs").join(vendor).join(app_name),
+        ];
+        for (index, dir) in owned.iter().enumerate() {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("payload.bin"), vec![index as u8; 64]).unwrap();
+        }
+        let unrelated = fake_local.join("Polar Deep Clean App Extra");
+        fs::create_dir_all(&unrelated).unwrap();
+        fs::write(unrelated.join("keep.txt"), b"keep").unwrap();
+
+        let mut program = program_stub(app_name);
+        program.publisher = vendor.into();
+        let scan = scan_leftovers_inner(&program);
+        for dir in &owned {
+            let item = scan
+                .items
+                .iter()
+                .find(|item| item.path.eq_ignore_ascii_case(&dir.to_string_lossy()))
+                .unwrap_or_else(|| panic!("missing AppData leftover {}", dir.display()));
+            assert!(item.auto_clean, "AppData leftover not eligible: {:?}", item);
+        }
+
+        let state = AppState::default();
+        let operation_id = state.next_operation_id();
+        let options = UninstallOptions {
+            quarantine: false,
+            ..Default::default()
+        };
+        let (remaining, cleanup) = scan_and_auto_clean(
+            &program,
+            &operation_id,
+            None,
+            &options,
+            &mut |_, _| {},
+        );
+        let cleanup = cleanup.expect("AppData leftovers should be auto-cleaned");
+        assert!(
+            cleanup.items.iter().all(|item| item.success),
+            "cleanup failures: {:?}",
+            cleanup.items
+        );
+        for dir in &owned {
+            assert!(!dir.exists(), "leftover should be removed: {}", dir.display());
+        }
+        assert!(
+            !remaining
+                .items
+                .iter()
+                .any(|item| owned.iter().any(|dir| item.path.eq_ignore_ascii_case(&dir.to_string_lossy()))),
+            "removed AppData leftovers should not remain listed: {:?}",
+            remaining.items
+        );
+        assert!(unrelated.join("keep.txt").is_file(), "unrelated folders must remain");
     }
 
     /// Manual end-to-end run of the full backend flow (`run_uninstall_inner`)

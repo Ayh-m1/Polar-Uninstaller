@@ -1656,8 +1656,8 @@ export default function Uninstaller() {
                 <Icon name="shield" size={16} />
                 <span>
                   {t(
-                    'Polar verifies removal, deletes remaining installation files except saves and personal settings, then automatically cleans eligible registry and shortcut leftovers with a .reg backup or Quarantine copy.',
-                    'يتحقق Polar من الإزالة، ويحذف ملفات التثبيت المتبقية عدا الحفظ والإعدادات الشخصية، ثم ينظّف تلقائيًا البقايا المؤهلة من السجل والاختصارات مع نسخة احتياطية .reg أو نقلها إلى حجر Polar.',
+                    'Polar verifies removal, deletes remaining installation files except saves and personal settings, then automatically cleans eligible registry, shortcut and application-data leftovers with a .reg backup or Quarantine copy.',
+                    'يتحقق Polar من الإزالة، ويحذف ملفات التثبيت المتبقية عدا الحفظ والإعدادات الشخصية، ثم ينظّف تلقائيًا البقايا المؤهلة من السجل والاختصارات وبيانات التطبيقات مع نسخة احتياطية .reg أو نقلها إلى حجر Polar.',
                   )}
                 </span>
               </li>
@@ -2070,8 +2070,8 @@ function UninstallResult({
                   <span>
                     {cleanup
                       ? t(
-                          'Eligible registry entries and shortcuts were cleaned automatically. Only items that need your review remain; uncheck anything you want to keep.',
-                          'نُظّفت مفاتيح التسجيل والاختصارات المؤهلة تلقائيًا. لم تبقَ إلا العناصر التي تحتاج إلى مراجعتك؛ أزل التحديد عن أي عنصر تريد الاحتفاظ به.',
+                          'Eligible registry entries, shortcuts and application-data folders were cleaned automatically. Only items that need your review remain; uncheck anything you want to keep.',
+                          'نُظّفت مفاتيح التسجيل والاختصارات ومجلدات بيانات التطبيقات المؤهلة تلقائيًا. لم تبقَ إلا العناصر التي تحتاج إلى مراجعتك؛ أزل التحديد عن أي عنصر تريد الاحتفاظ به.',
                         )
                       : t(
                           'Review the list and uncheck anything you want to keep.',
