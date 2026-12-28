@@ -68,8 +68,6 @@ To verify a download, run `Get-FileHash -Algorithm SHA256 -LiteralPath '.\PolarU
 
 **Developer:** [Polar](https://github.com/Ayh-m1).
 
-**Special thanks to [MobV2](https://github.com/MobV2), lead beta tester,** for extensive testing and detailed feedback that helped improve Polar Uninstaller.
-
 ### Links
 
 [Report an issue](https://github.com/Ayh-m1/Polar-Uninstaller/issues) · [Support](https://polarwolves.com/supportus/p1682342912) · [Discord](https://discord.gg/plr)
