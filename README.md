@@ -130,8 +130,6 @@ Polar Uninstaller أداة سريعة أصلية لنظام Windows بمعمار
 
 **المطوّر:** [Polar](https://github.com/Ayh-m1).
 
-**شكر خاص لـ [MobV2](https://github.com/MobV2)، المختبر الرئيسي للبرنامج،** على تجربته الواسعة وملاحظاته المفصلة التي ساعدت في تحسين Polar Uninstaller.
-
 ### روابط
 
 [الإبلاغ عن مشكلة](https://github.com/Ayh-m1/Polar-Uninstaller/issues) · [الدعم](https://polarwolves.com/supportus/p1682342912) · [Discord](https://discord.gg/plr)
